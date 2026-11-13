@@ -15,7 +15,7 @@ path, increasing nonce, empty body, and HMAC-SHA384 signature.
 
 The exchange uses one account and BTC/USD. Both assets use eight decimal places
 internally. Prices must be multiples of one USD cent; minimum order size is
-0.0001 BTC. Balances are conserved with a synthetic counterparty, and resting
+0.00001 BTC. Balances are conserved with a synthetic counterparty, and resting
 orders reserve funds. Orders match against a single synthetic quote, with
 per-order liquidity replenished on each tick. Marketable resting orders are
 processed in price/arrival order. IOC orders cancel any unfilled remainder.
@@ -98,10 +98,12 @@ comparison and suspected-duplicate classification are not implemented.
 
 Tests cover planted bot bugs, ledger conservation properties, checker edge cases,
 authentication, API shapes, deterministic scheduling, actual failure shrinking,
-CLI exit codes, and 200 seeded careful-bot runs. API shape tests are synthetic.
-No real Gemini sandbox recordings or third-party bot compatibility results are
-claimed. Sandbox fixtures, external bot evaluations, private order events, v2
-faults, and transient recovery measurement remain future integration work.
+CLI exit codes, and 200 seeded careful-bot runs. Public BTC/USD metadata is compared with a live sandbox fixture recorded on
+2026-11-13. Authenticated API shape tests remain synthetic. CCXT client tests
+cover loading markets, balances, order creation, cancellation, status, fills, and
+lost-reply recovery, with the workarounds described below. Independent trading
+strategy evaluations, private order events, v2 faults, and transient recovery
+measurement remain future integration work.
 
 ## Evidence integrity and operational behavior
 
@@ -122,3 +124,39 @@ separate safety verdicts, acknowledged intents, executed orders, and rejected or
 unresolved intents. Evidence links expand their history entries, and the history
 can be filtered to faults and failure evidence. The report remains readable with
 JavaScript disabled.
+
+## Sandbox and CCXT validation
+
+The live sandbox BTC/USD response established a minimum amount of `0.00001` BTC,
+correcting the simulator's earlier `0.0001` assumption. The complete public
+metadata response is checked in under `test/fixtures/gemini-sandbox/`.
+
+CCXT 4.5.92 is pinned as a development-only dependency. Tests exercise its real
+signing, precision handling, unified order parsing, balance parsing, and fills.
+Requests are restricted to the local exchange. Two explicit compatibility shims
+are required for this version:
+
+- Its private signer adds a redundant request body. The test transport removes
+  that body while leaving the signed payload and signature untouched.
+- Its detailed market parser interprets `contract_price_currency` as a derivative
+  marker even when the live response says `product_type: spot`. The adapter omits
+  that marker only when parsing a spot market. The raw public contract fixture
+  still compares every field, including the marker.
+
+The fake key now starts with `account-` because CCXT rejects other key formats.
+It remains a fixed, obviously fake credential. An override selects a patched
+version of CCXT's HTTP dependency. These are qualified client interoperability
+results, not a claim that an unmodified independent trading bot has passed.
+
+For authenticated, read-only sandbox validation, use:
+
+```sh
+node scripts/verify-sandbox.mjs --key-file /private/path/key \
+  --secret-file /private/path/secret --out runs/sandbox-validation
+```
+
+The script only contacts `api.sandbox.gemini.com`, refuses redirects, and never
+places or cancels orders. It probes heartbeat, balances, active orders, fills,
+and a nonexistent client-ID lookup. Artifacts store field types and error codes,
+not account data. Live order behavior, duplicate-ID semantics, and cancel races
+still require separate sandbox order tests after authenticated access is working.

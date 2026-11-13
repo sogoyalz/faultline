@@ -21,7 +21,7 @@ it("serves the supported public and private endpoint shapes", async () => {
   const details = await (
     await fetch(env.restUrl + "/v1/symbols/details/btcusd")
   ).json();
-  expect(details.min_order_size).toBe("0.0001");
+  expect(details.min_order_size).toBe("0.00001");
   expect(await client.post("/v1/heartbeat")).toEqual({ result: "ok" });
   expect(await client.post("/v1/orders")).toEqual([]);
   const order = await client.order({

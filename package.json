@@ -27,6 +27,7 @@
     "@types/express": "^5.0.6",
     "@types/node": "^26.6.6",
     "@types/ws": "^8.18.2",
+    "ccxt": "4.5.92",
     "eslint": "^10.14.0",
     "fast-check": "^4.10.2",
     "prettier": "^3.10.1",
@@ -37,5 +38,10 @@
   "bin": {
     "faultline": "dist/src/cli.js"
   },
-  "license": "MIT"
+  "license": "MIT",
+  "overrides": {
+    "ccxt": {
+      "undici": "^7.30.1"
+    }
+  }
 }

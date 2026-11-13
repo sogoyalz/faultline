@@ -141,9 +141,9 @@ docker run --rm -v "$PWD/runs:/results" faultline \
 ## Scope
 
 This is a working local checker with a deliberately simplified BTC/USD market.
-It is not a backtester or a production exchange emulator. API shapes have synthetic
-tests; real Gemini sandbox fixtures and third-party bot compatibility have not
-been verified. See [design and limits](docs/design.md) for the matching model,
+It is not a backtester or a production exchange emulator. Public BTC/USD metadata is checked against a recorded Gemini sandbox response.
+CCXT interoperability is tested locally with documented adapter workarounds.
+Authenticated sandbox behavior and independent trading strategies remain unverified. See [design and limits](docs/design.md) for the matching model,
 time model, adapter assumptions, and remaining integration work.
 
 MIT licensed.

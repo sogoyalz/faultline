@@ -106,7 +106,7 @@ describe("integer ledger and minimal book", () => {
   it("rejects invalid amounts, tick sizes, unknown symbols, and overspending", () => {
     const b = book();
     for (const fields of [
-      { amount: "0.00001" },
+      { amount: "0.000001" },
       { price: "60000.001" },
       { symbol: "ethusd" },
       { amount: "99999999" },

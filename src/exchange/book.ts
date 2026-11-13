@@ -53,7 +53,7 @@ export class Book {
     const p = parsed.data;
     const amount = units(p.amount),
       price = units(p.price);
-    if (amount < 10000n || price <= 0n || price % 1000000n !== 0n)
+    if (amount < 1000n || price <= 0n || price % 1000000n !== 0n)
       throw new Error("InvalidPriceOrQuantity");
     const asset = p.side === "buy" ? "usd" : "btc";
     const reserve = p.side === "buy" ? (amount * price) / 100000000n : amount;

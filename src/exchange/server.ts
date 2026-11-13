@@ -12,7 +12,7 @@ import { Ledger } from "./ledger.js";
 import { Book } from "./book.js";
 
 export const credentials = {
-  apiKey: "faultline-test-key",
+  apiKey: "account-faultline-test-key",
   apiSecret: "faultline-test-secret",
 };
 export class Exchange {
@@ -84,8 +84,12 @@ export class Exchange {
         quote_currency: "USD",
         tick_size: 1e-8,
         quote_increment: 0.01,
-        min_order_size: "0.0001",
+        min_order_size: "0.00001",
         status: "open",
+        wrap_enabled: false,
+        product_type: "spot",
+        contract_type: "vanilla",
+        contract_price_currency: "USD",
       });
     });
     app.post(/.*/, (req, res) => {

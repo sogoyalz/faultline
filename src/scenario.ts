@@ -82,10 +82,10 @@ export const scenarioSchema = z
         code: "custom",
         message: "start_price must use USD cent ticks",
       });
-    if (units(s.workload.amount) < 10000n)
+    if (units(s.workload.amount) < 1000n)
       ctx.addIssue({
         code: "custom",
-        message: "amount must be at least 0.0001 BTC",
+        message: "amount must be at least 0.00001 BTC",
       });
     const ids = s.faults.map((f, i) => f.index ?? i);
     if (new Set(ids).size !== ids.length)
