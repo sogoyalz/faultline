@@ -21,7 +21,7 @@ export class History {
       t_ms: this.now(),
       dir,
       event,
-      data,
+      data: structuredClone(data),
     };
     this.entries.push(entry);
     return entry;

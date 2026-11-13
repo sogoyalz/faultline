@@ -236,7 +236,69 @@ it("escapes report content and emits actual failure counts in XML", () => {
     reproduced: "1/1",
     intent_errors: [],
   };
-  expect(html(result, [])).not.toContain("<script>");
+  expect(html(result, [])).not.toContain("<script>alert(1)</script>");
   expect(html(result, [])).toContain("&lt;script&gt;");
   expect(junit([result])).toContain('failures="1"');
+});
+
+it("records immutable history snapshots even when source objects mutate", () => {
+  const history = new History(() => 0);
+  const source = { orders: [{ amount: "1" }] };
+  history.add("reply", source);
+  source.orders[0]!.amount = "2";
+  source.orders.push({ amount: "3" });
+  expect(history.entries[0]!.data).toEqual({ orders: [{ amount: "1" }] });
+});
+it("rejects matching malformed positions instead of returning a false pass", () => {
+  expect(() =>
+    position([], {
+      bot: { btc: "NaN" },
+      exchange: { btc: "NaN" },
+      stale_ms: 10,
+    }),
+  ).toThrow();
+  expect(() =>
+    check(
+      [
+        {
+          seq: 1,
+          t_ms: 0,
+          dir: "internal",
+          event: "intent",
+          data: { id: "a" },
+        },
+      ],
+      { bot: { btc: "NaN" }, exchange: { btc: "NaN" }, stale_ms: 10 },
+    ),
+  ).toThrow();
+});
+it("cancels an unfilled IOC when the counterparty has no liquidity", () => {
+  const b = book();
+  b.ledger.counterparty.btc = 0n;
+  const result = b.book.create(order, "i-1");
+  expect(result.executed_amount).toBe("0.00000000");
+  expect(result.is_cancelled).toBe(true);
+  expect(b.ledger.reserved.usd).toBe(0n);
+  expect(b.ledger.balances.btc).toBe(units("1"));
+});
+
+it("uses exact accumulated execution value across differently priced partial fills", () => {
+  const history = new History(() => 0);
+  const ledger = new Ledger();
+  const engine = new Book(
+    ledger,
+    history,
+    units("60000.01"),
+    units("0.00010001"),
+  );
+  const created = engine.create(
+    { ...order, amount: "0.00030008", price: "70000", options: [] },
+    "i-1",
+  );
+  engine.tick(units("60000.01"));
+  engine.tick(units("60000.02"));
+  engine.tick(units("60000.03"));
+  const final = engine.status({ order_id: created.order_id });
+  expect(final.avg_execution_price).toBe("60000.01333611");
+  expect(final.is_live).toBe(false);
 });

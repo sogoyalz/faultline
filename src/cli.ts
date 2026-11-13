@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command, InvalidArgumentError } from "commander";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, writeFile, lstat } from "node:fs/promises";
 import { join, dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { loadScenario, scenarioSchema } from "./scenario.js";
@@ -30,6 +30,23 @@ const bot = (value: string): BotName => {
     );
   return resolve(value);
 };
+async function requireNewOutput(directory: string): Promise<void> {
+  try {
+    await lstat(directory);
+  } catch (error) {
+    if (
+      error &&
+      typeof error === "object" &&
+      "code" in error &&
+      error.code === "ENOENT"
+    )
+      return;
+    throw error;
+  }
+  throw new InvalidArgumentError(
+    `Output already exists: ${directory}. Choose a new --out directory.`,
+  );
+}
 const output = () => join("runs", `${Date.now()}-${randomUUID().slice(0, 8)}`);
 const program = new Command()
   .name("faultline")
@@ -58,14 +75,15 @@ program
       const scenario = await loadScenario(path);
       if (options.seed !== undefined) scenario.seed = options.seed;
       scenarioSchema.parse(scenario);
-      const runs = await repeated(scenario, options.bot, options.repeat);
       const directory = options.out ?? output();
+      await requireNewOutput(directory);
+      const runs = await repeated(scenario, options.bot, options.repeat);
       for (const [i, run] of runs.entries()) {
         const destination =
           runs.length === 1 ? directory : join(directory, `run-${i + 1}`);
         await saveRun(destination, run);
         console.log(
-          `${destination}: ${run.result.verdicts.map((v) => `${v.rule}=${v.pass ? "PASS" : "FAIL"}`).join(" ")}`,
+          `${destination}: ${run.result.verdicts.map((v) => `${v.rule}=${v.pass ? "PASS" : "FAIL"}`).join(" ")}\nReport: ${join(destination, "report.html")}\nRejected or unresolved intents: ${run.result.intent_errors.length}`,
         );
       }
       if (options.junit) {
@@ -92,6 +110,8 @@ program
   .argument("<run-directory>")
   .option("--out <directory>")
   .action(async (directory: string, options: { out?: string }) => {
+    const destination = options.out ?? output();
+    await requireNewOutput(destination);
     const saved = await loadRun(directory);
     const [run] = await repeated(saved.scenario, saved.bot, 1);
     if (!run) throw new Error("No replay");
@@ -103,7 +123,6 @@ program
       previous: old.verdicts.find((p) => p.rule === v.rule)?.pass,
       current: v.pass,
     }));
-    const destination = options.out ?? output();
     await saveRun(destination, run);
     console.log(JSON.stringify({ output: destination, comparison }, null, 2));
     process.exitCode = run.result.verdicts.some((v) => !v.pass) ? 1 : 0;
@@ -115,9 +134,10 @@ program
   .option("--out <directory>")
   .action(
     async (directory: string, options: { repeat: number; out?: string }) => {
+      const destination = options.out ?? output();
+      await requireNewOutput(destination);
       const saved = await loadRun(directory);
       const reduced = await shrink(saved.scenario, saved.bot, options.repeat);
-      const destination = options.out ?? output();
       for (const [i, run] of reduced.runs.entries())
         await saveRun(join(destination, `run-${i + 1}`), run);
       await writeFile(

@@ -34,6 +34,7 @@ interface Stored {
   remaining: bigint;
   limit: bigint;
   reserve: bigint;
+  executedValue: bigint;
   asset: Asset;
   intent_id?: string;
 }
@@ -81,6 +82,7 @@ export class Book {
       remaining: amount,
       limit: price,
       reserve,
+      executedValue: 0n,
       asset,
       intent_id,
     };
@@ -100,12 +102,24 @@ export class Book {
       return;
     const amount =
       order.remaining < this.liquidity ? order.remaining : this.liquidity;
+    const quote = (amount * this.price) / 100000000n;
+    if (
+      r.side === "buy"
+        ? this.ledger.counterparty.btc < amount
+        : this.ledger.counterparty.usd < quote
+    )
+      return;
     // Release the old reservation, fill, then reserve the remaining limit value.
     this.ledger.release(order.asset, order.reserve);
-    this.ledger.fill(r.side, amount, this.price);
+    try {
+      this.ledger.fill(r.side, amount, this.price);
+    } catch (error) {
+      this.ledger.reserve(order.asset, order.reserve);
+      throw error;
+    }
     const previous = units(r.executed_amount);
     const total = previous + amount;
-    const value = previous * units(r.avg_execution_price) + amount * this.price;
+    order.executedValue += amount * this.price;
     order.remaining -= amount;
     order.reserve =
       r.side === "buy"
@@ -113,7 +127,7 @@ export class Book {
         : order.remaining;
     this.ledger.reserve(order.asset, order.reserve);
     r.executed_amount = decimal(total);
-    r.avg_execution_price = decimal(value / total);
+    r.avg_execution_price = decimal(order.executedValue / total);
     r.remaining_amount = decimal(order.remaining);
     r.is_live = order.remaining > 0n;
     const trade = {
@@ -137,15 +151,19 @@ export class Book {
     const active = [...this.orders.values()]
       .filter((o) => o.reply.is_live)
       .sort((a, b) =>
-        a.reply.side === b.reply.side && a.limit !== b.limit
+        a.reply.side !== b.reply.side
           ? a.reply.side === "buy"
-            ? a.limit > b.limit
-              ? -1
-              : 1
-            : a.limit < b.limit
-              ? -1
-              : 1
-          : Number(a.reply.order_id) - Number(b.reply.order_id),
+            ? -1
+            : 1
+          : a.limit !== b.limit
+            ? a.reply.side === "buy"
+              ? a.limit > b.limit
+                ? -1
+                : 1
+              : a.limit < b.limit
+                ? -1
+                : 1
+            : Number(a.reply.order_id) - Number(b.reply.order_id),
       );
     for (const order of active) this.match(order);
   }

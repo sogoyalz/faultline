@@ -1,9 +1,10 @@
 import { z } from "zod";
 import type { Entry } from "../history/index.js";
 import { units } from "../../bots/shared/money.js";
+const balance = z.string().regex(/^\d+(\.\d{1,8})?$/);
 export const finalSchema = z.object({
-  bot: z.record(z.string(), z.string()),
-  exchange: z.record(z.string(), z.string()),
+  bot: z.record(z.string(), balance),
+  exchange: z.record(z.string(), balance),
   stale_ms: z.number().positive(),
 });
 export type FinalState = z.infer<typeof finalSchema>;
@@ -43,6 +44,7 @@ export function atMostOnce(history: Entry[]): Verdict {
   };
 }
 export function position(history: Entry[], final: FinalState): Verdict {
+  final = finalSchema.parse(final);
   const assets = new Set([
     ...Object.keys(final.bot),
     ...Object.keys(final.exchange),
@@ -87,11 +89,23 @@ export function stalePrices(history: Entry[], threshold: number): Verdict {
   };
 }
 export function check(history: Entry[], final?: FinalState): Verdict[] {
-  const saved =
-    final ??
-    finalSchema.parse(history.findLast((e) => e.event === "final_state")?.data);
+  const saved = finalSchema.parse(
+    final ?? history.findLast((e) => e.event === "final_state")?.data,
+  );
   if (!history.some((e) => e.event === "intent"))
     throw new Error("History has no workload intents");
+  const intents = new Set(
+    history.filter((e) => e.event === "intent").map((e) => e.data.id),
+  );
+  for (const entry of history) {
+    if (
+      entry.event === "fill" &&
+      (!intents.has(entry.data.intent_id) ||
+        typeof entry.data.order_id !== "string" ||
+        !entry.data.order_id)
+    )
+      throw new Error("Fill has invalid order or intent attribution");
+  }
   return [
     atMostOnce(history),
     position(history, saved),

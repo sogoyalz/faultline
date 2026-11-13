@@ -106,3 +106,20 @@ it("loads an external adapter and returns exit 3 for unexpected failures", async
   expect(result.code).toBe(3);
   expect(result.stderr).toContain("Unexpected bot crash");
 });
+
+it("rejects an existing output directory before executing an adapter", async () => {
+  const directory = await temp();
+  const adapter = join(directory, "must-not-run.mjs");
+  await writeFile(adapter, 'throw new Error("Adapter must not run");');
+  const result = await cli([
+    "run",
+    "scenarios/healthy.yaml",
+    "--bot",
+    adapter,
+    "--out",
+    directory,
+  ]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).toContain("Output already exists");
+  expect(result.stderr).not.toContain("Adapter must not run");
+});

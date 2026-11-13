@@ -102,3 +102,23 @@ CLI exit codes, and 200 seeded careful-bot runs. API shape tests are synthetic.
 No real Gemini sandbox recordings or third-party bot compatibility results are
 claimed. Sandbox fixtures, external bot evaluations, private order events, v2
 faults, and transient recovery measurement remain future integration work.
+
+## Evidence integrity and operational behavior
+
+History records snapshot their payloads at insertion time; later changes to orders
+or trade arrays cannot rewrite earlier evidence. Final balances are validated as
+nonnegative decimal strings even when both sides contain identical text. Saved
+fill evidence must refer to an issued intent and a nonempty order ID.
+
+Partial-fill average prices are calculated from accumulated integer execution
+value, avoiding repeated rounding of earlier averages. Counterparty exhaustion
+leaves an order unfilled, and IOC orders cancel the remainder without leaking
+reserved funds. The ledger still rounds each individual quote transfer to its
+smallest unit; an average price is not a substitute for exact trade-level cash
+accounting in an external adapter.
+
+The CLI rejects an existing output directory before executing an adapter. Reports
+separate safety verdicts, acknowledged intents, executed orders, and rejected or
+unresolved intents. Evidence links expand their history entries, and the history
+can be filtered to faults and failure evidence. The report remains readable with
+JavaScript disabled.
