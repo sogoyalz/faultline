@@ -1,0 +1,14 @@
+name: lost-acks
+seed: 42
+market:
+  symbol: btcusd
+  start_price: "60000.00"
+workload:
+  intents: 20
+  amount: "0.001"
+faults:
+  - type: lost_ack
+    on: order_new
+    every: 5
+    limit: 4
+settle_ms: 250

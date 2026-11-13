@@ -1,0 +1,25 @@
+name: mixed
+seed: 42
+workload:
+  intents: 20
+  ticks_per_intent: 20
+faults:
+  - type: lost_ack
+    every: 5
+    limit: 2
+  - type: error_after_accept
+    every: 7
+    limit: 2
+  - type: late_ack
+    every: 9
+    limit: 2
+    delay_ms: 200
+  - type: rate_limit
+    every: 3
+    limit: 2
+  - type: frozen_prices
+    after_intent: 5
+    for_ticks: 150
+  - type: silent_disconnect
+    after_intent: 18
+settle_ms: 250

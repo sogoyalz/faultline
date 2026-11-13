@@ -1,5 +1,5 @@
 import type { Intent } from "../../adapters/types.js";
-import { SampleBot } from "../shared/base.js";
+import { SampleBot, MarketUnavailableError } from "../shared/base.js";
 import { ApiError, type Order } from "../shared/client.js";
 
 export class UncertainOrderError extends Error {}
@@ -24,7 +24,9 @@ export class CarefulBot extends SampleBot {
         !this.connected ||
         this.options.now() - this.lastPrice > this.options.staleMs
       )
-        throw new Error("Price stream is stale or disconnected");
+        throw new MarketUnavailableError(
+          "Price stream is stale or disconnected",
+        );
       const fields = this.fields(intent, intent.id);
       state.submitted = true;
       try {

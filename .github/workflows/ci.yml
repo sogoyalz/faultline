@@ -15,3 +15,7 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
+      - name: Build container
+        run: docker build -t faultline:test .
+      - name: Smoke test container
+        run: docker run --rm faultline:test run scenarios/healthy.yaml --bot careful

@@ -1,0 +1,10 @@
+name: frozen-prices
+seed: 42
+workload:
+  intents: 20
+  ticks_per_intent: 20
+faults:
+  - type: frozen_prices
+    after_intent: 5
+    for_ticks: 150
+settle_ms: 250

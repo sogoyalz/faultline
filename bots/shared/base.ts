@@ -13,6 +13,7 @@ const update = z.object({
   type: z.literal("update"),
   events: z.array(z.object({ type: z.string(), price: z.string().optional() })),
 });
+export class MarketUnavailableError extends Error {}
 export abstract class SampleBot implements BotAdapter {
   protected client!: GeminiClient;
   protected price?: string;
@@ -106,6 +107,35 @@ export abstract class SampleBot implements BotAdapter {
         reject(new Error("Price stream closed before open"));
       });
     });
+    if (!this.price) {
+      await new Promise<void>((resolve, reject) => {
+        const finish = (error?: Error) => {
+          clearTimeout(timer);
+          socket.off("message", ready);
+          socket.off("close", closed);
+          if (error) reject(error);
+          else resolve();
+        };
+        const ready = () => {
+          if (this.price) finish();
+        };
+        const closed = () =>
+          finish(
+            new MarketUnavailableError(
+              "Price stream closed before its first price",
+            ),
+          );
+        const timer = setTimeout(() => {
+          finish(
+            new MarketUnavailableError("No initial market price received"),
+          );
+          socket.terminate();
+        }, this.options.timeoutMs);
+        socket.on("message", ready);
+        socket.once("close", closed);
+        ready();
+      });
+    }
     this.running = true;
   }
   placeIntent(intent: Intent): Promise<void> {
@@ -124,7 +154,8 @@ export abstract class SampleBot implements BotAdapter {
   }
   protected abstract execute(intent: Intent): Promise<void>;
   protected fields(intent: Intent, id: string): Record<string, unknown> {
-    if (!this.price) throw new Error("No market price received");
+    if (!this.price)
+      throw new MarketUnavailableError("No market price received");
     return {
       client_order_id: id,
       symbol: "btcusd",

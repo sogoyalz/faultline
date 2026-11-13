@@ -1,6 +1,6 @@
 {
   "compilerOptions": {
-    "target": "ES2022",
+    "target": "ES2023",
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "declaration": true
   },
-  "include": ["bots/**/*.ts", "adapters/**/*.ts", "test/**/*.ts"]
+  "include": ["bots/**/*.ts", "adapters/**/*.ts", "test/**/*.ts", "src/**/*.ts"]
 }

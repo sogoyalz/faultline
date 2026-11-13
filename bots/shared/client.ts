@@ -12,6 +12,7 @@ export const orderSchema = z.object({
   is_live: z.boolean(),
 });
 export type Order = z.infer<typeof orderSchema>;
+export class ExchangeTransportError extends Error {}
 export class ApiError extends Error {
   constructor(
     public status: number,
@@ -53,19 +54,27 @@ export class GeminiClient {
         nonce: (++this.nonce).toString(),
       }),
     ).toString("base64");
-    const response = await fetch(new URL(path, this.env.restUrl), {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(this.timeoutMs),
-      headers: {
-        "X-GEMINI-APIKEY": this.env.apiKey,
-        "X-GEMINI-PAYLOAD": payload,
-        "X-GEMINI-SIGNATURE": createHmac("sha384", this.env.apiSecret)
-          .update(payload)
-          .digest("hex"),
-      },
-    });
-    const body: unknown = await response.json();
+    let response: Response;
+    let body: unknown;
+    try {
+      response = await fetch(new URL(path, this.env.restUrl), {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(this.timeoutMs),
+        headers: {
+          "X-GEMINI-APIKEY": this.env.apiKey,
+          "X-GEMINI-PAYLOAD": payload,
+          "X-GEMINI-SIGNATURE": createHmac("sha384", this.env.apiSecret)
+            .update(payload)
+            .digest("hex"),
+        },
+      });
+      body = await response.json();
+    } catch (error) {
+      throw new ExchangeTransportError("Exchange response unavailable", {
+        cause: error,
+      });
+    }
     if (!response.ok) {
       const error = z.object({ reason: z.string() }).safeParse(body);
       throw new ApiError(
