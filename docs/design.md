@@ -271,3 +271,19 @@ cancelled), one immediately filled IOC order, and one resting order each while
 listening on the version 1 order events and the current WebSocket API (then
 cancelled). Artifacts store field types and non-sensitive facts, not account
 data. Use a sandbox account key with trading enabled and a time-based nonce.
+
+## Multi-market external probes
+
+The Freqtrade adapter groups scenario markets by quote asset, using one process
+per group because Freqtrade has one stake currency per process. The exchange
+provides additional fake REST API keys with independent nonce counters, all
+sharing the same account and order store. The Hummingbot adapter configures one
+connector with every pair and keeps strategy state per pair. Both adapters derive
+positions from bot-reported executions rather than replacing them with exchange
+balances. This preserves detection of lost or duplicate executions.
+
+The built-in probes are deterministic entry strategies for connector testing,
+not profitable trading strategies. Multiple processes share finite funds; fills
+and reservations remain serialized by the exchange. None of this changes the
+single-price synthetic matching model or introduces fees or production exchange
+capacity claims.

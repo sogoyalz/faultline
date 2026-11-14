@@ -11,9 +11,9 @@ without the interactive client. It changes only the connector's two URL
 constants (`REST_URL`, `WSS_URL`), which have no configuration setting.
 
 The driver's strategy loop is deliberately minimal, like a typical Hummingbot
-script: every second, if it holds no BTC and has no order in flight, it buys
-0.001 BTC with a limit order at the best ask. A correct bot holds exactly one
-position.
+script: every second, for each configured pair with no acquired position and no order
+in flight, it buys 0.001 base units at the best ask. A correct bot acquires one
+position per pair. In-flight orders and fills are tracked separately per pair.
 
 The bot position is the starting balance plus every fill Hummingbot emitted as an
 `OrderFilled` event. The driver exposes these on a local HTTP API for the
@@ -52,9 +52,9 @@ FAULTLINE_HUMMINGBOT_DELAY=2 node dist/src/cli.js run \
 - `npm test` includes `test/hummingbot.test.ts` when
   `FAULTLINE_HUMMINGBOT_PYTHON` is set.
 
-Hummingbot logs an error while trying to save its client settings file, because
-it runs as a library without a `conf` directory. The error does not affect
-trading.
+The driver creates its configuration directory inside its temporary working
+directory. Fill amounts and prices are passed as decimal strings; the adapter
+updates both the base and quote assets without a floating-point conversion.
 
 ## Findings (Hummingbot 20260922)
 
@@ -94,5 +94,13 @@ verdict records this window.
 
 These are results against the simulator, not against Gemini itself.
 
-The bundled probe supports BTC/USD only. It rejects multi-market and non-BTC/USD
-scenarios before launching; use a custom adapter to exercise those markets.
+The adapter supports every market in the scenario: BTC/USD, ETH/USD, SOL/USD,
+and ETH/BTC. Run the four-market example:
+
+```sh
+npm start -- run scenarios/external-multi-market.yaml --bot dist/adapters/hummingbot/index.js
+```
+
+The expected healthy result is four executed orders, one in each market, and all
+three checks passing. Fault scenarios may intentionally produce failing verdicts;
+a failed correctness rule is distinct from an adapter startup/runtime error.

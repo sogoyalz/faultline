@@ -61,3 +61,18 @@ describe.skipIf(!enabled)("unmodified Freqtrade", () => {
     }
   }, 1_200_000); // Two 2.5-minute Freqtrade sessions; slower when suites run in parallel.
 });
+
+describe.skipIf(!enabled)("multi-market adapter", () => {
+  it("trades every configured pair and reconciles the shared account", async () => {
+    const result = await run(
+      await loadScenario("scenarios/external-multi-market.yaml"),
+      adapter,
+    );
+    expect(result.result.verdicts.every((v) => v.pass)).toBe(true);
+    const fills = result.history.filter((e) => e.event === "fill");
+    expect(new Set(fills.map((e) => e.data.symbol))).toEqual(
+      new Set(["btcusd", "ethusd", "solusd", "ethbtc"]),
+    );
+    expect(fills).toHaveLength(4);
+  }, 240_000);
+});

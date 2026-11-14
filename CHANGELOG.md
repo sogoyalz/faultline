@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.3.0 — 2026-11-13
+
+- Extend Freqtrade and Hummingbot probes to all four simulated markets.
+- Run separate Freqtrade quote-currency groups with independent nonce sessions
+  sharing the account; combine trade-derived holdings across processes.
+- Track Hummingbot fills and in-flight orders per pair using decimal strings.
+- Paginate Freqtrade history and account for reported execution costs.
+- Separate price-stream startup deadlines from injected order deadlines.
+- Gate release packaging on pinned real-bot integrations in CI.
+
 ## 0.2.0 — 2026-11-13
 
 - Simulate BTC/USD, ETH/USD, SOL/USD, and ETH/BTC together with independent

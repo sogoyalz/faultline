@@ -93,5 +93,28 @@ stayed correct; the stale-price check fails.
 
 These are results against the simulator, not against Gemini itself.
 
-The bundled probe supports BTC/USD only. It rejects multi-market and non-BTC/USD
-scenarios before launching; use a custom adapter to exercise those markets.
+The adapter supports every market in the scenario: BTC/USD, ETH/USD, SOL/USD,
+and ETH/BTC. Run the four-market example:
+
+```sh
+npm start -- run scenarios/external-multi-market.yaml --bot dist/adapters/freqtrade/index.js
+```
+
+The expected healthy result is four executed orders, one in each market, and all
+three checks passing. Fault scenarios may intentionally produce failing verdicts;
+a failed correctness rule is distinct from an adapter startup/runtime error.
+
+## Quote currencies and accounting
+
+Freqtrade accepts one stake currency per process. The adapter groups pairs by
+quote currency and launches one process per group, with separate local API ports,
+databases, and nonce sessions. All groups share the exchange account. Each group
+allows one open trade per configured pair. USD groups stake 60 USD per trade;
+the BTC group stakes 0.001 BTC per trade. These are probe sizes, not investment
+recommendations; insufficient configured balances cause order rejection.
+
+Starting holdings are read once before any process trades. Position observations
+sum the per-asset changes in every process's reported orders, using reported
+execution costs when available. Closed history is paginated, with duplicate and
+incomplete-page detection, and a 100,000-trade safety limit. A failed child process
+or incomplete history is a runtime error, never a successful position check.

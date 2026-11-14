@@ -3,7 +3,7 @@
 Hummingbot's interactive client is not needed to exercise its exchange code: this
 driver runs the real GeminiExchange connector on Hummingbot's own clock, with a
 minimal strategy loop like a typical Hummingbot script. Each second, if it holds
-no position and has no order in flight, it buys 0.001 BTC with a limit order at
+no position and has no order in flight in a pair, it buys 0.001 base units at
 the best ask. The position it reports is the sum of the fills Hummingbot itself
 emitted as OrderFilled events.
 
@@ -22,10 +22,10 @@ import contextlib
 import logging
 import signal
 from decimal import Decimal
+from pathlib import Path
 
 from aiohttp import web
 
-PAIR = "BTC-USD"
 AMOUNT = Decimal("0.001")
 
 
@@ -36,6 +36,7 @@ def parse_args():
     parser.add_argument("--key", required=True)
     parser.add_argument("--secret", required=True)
     parser.add_argument("--port", type=int, required=True)
+    parser.add_argument("--pairs", default="BTC-USD")
     parser.add_argument(
         "--first-order-delay",
         type=float,
@@ -46,6 +47,7 @@ def parse_args():
 
 
 async def run(args):
+    Path("conf").mkdir(exist_ok=True)
     import hummingbot.connector.exchange.gemini.gemini_constants as constants
 
     constants.REST_URL = args.rest
@@ -61,7 +63,7 @@ async def run(args):
     connector = GeminiExchange(
         gemini_api_key=args.key,
         gemini_api_secret=args.secret,
-        trading_pairs=[PAIR],
+        trading_pairs=args.pairs.split(","),
         trading_required=True,
     )
     state = {"ready": False, "stopped": False, "fills": [], "failures": [], "orders": []}
@@ -70,9 +72,10 @@ async def run(args):
         state["fills"].append({
             "order_id": event.order_id,
             "exchange_trade_id": str(event.exchange_trade_id),
+            "pair": event.trading_pair,
             "side": event.trade_type.name.lower(),
-            "amount": str(event.amount),
-            "price": str(event.price),
+            "amount": format(event.amount, "f"),
+            "price": format(event.price, "f"),
         })
 
     def on_failure(_tag, _market, event):
@@ -83,9 +86,11 @@ async def run(args):
     connector.add_listener(MarketEvent.OrderFilled, forwarders[0])
     connector.add_listener(MarketEvent.OrderFailure, forwarders[1])
 
-    def held() -> Decimal:
+    def held(pair) -> Decimal:
         total = Decimal(0)
         for fill in state["fills"]:
+            if fill["pair"] != pair:
+                continue
             amount = Decimal(fill["amount"])
             total += amount if fill["side"] == "buy" else -amount
         return total
@@ -97,11 +102,13 @@ async def run(args):
         logging.info("Connector ready")
         await asyncio.sleep(args.first_order_delay)
         while True:
-            if not state["stopped"] and held() <= 0 and not connector.in_flight_orders:
-                price = connector.get_price(PAIR, True)
-                order_id = connector.buy(PAIR, AMOUNT, OrderType.LIMIT, price)
-                state["orders"].append(order_id)
-                logging.info("Placed %s at %s", order_id, price)
+            for pair in args.pairs.split(","):
+                pending = any(order.trading_pair == pair for order in connector.in_flight_orders.values())
+                if not state["stopped"] and held(pair) <= 0 and not pending:
+                    price = connector.get_price(pair, True)
+                    order_id = connector.buy(pair, AMOUNT, OrderType.LIMIT, price)
+                    state["orders"].append(order_id)
+                    logging.info("Placed %s for %s at %s", order_id, pair, price)
             await asyncio.sleep(1)
 
     async def health(_request):

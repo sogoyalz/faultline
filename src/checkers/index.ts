@@ -7,6 +7,9 @@ export const finalSchema = z.object({
   exchange: z.record(z.string(), balance),
   stale_ms: z.number().positive(),
   control_executions: z.number().int().nonnegative().optional(),
+  control_market_executions: z
+    .record(z.string(), z.number().int().nonnegative())
+    .optional(),
 });
 export type FinalState = z.infer<typeof finalSchema>;
 export interface Verdict {
@@ -186,7 +189,11 @@ export function check(history: Entry[], final?: FinalState): Verdict[] {
   return [
     saved.control_executions === undefined
       ? atMostOnce(history)
-      : compareControl(history, saved.control_executions),
+      : compareControl(
+          history,
+          saved.control_executions,
+          saved.control_market_executions,
+        ),
     position(history, saved),
     stalePrices(history, saved.stale_ms),
   ];
@@ -199,15 +206,39 @@ const executedFills = (history: Entry[]): Entry[] =>
 /** Distinct orders with a positive executed amount. */
 export const executedOrders = (history: Entry[]): number =>
   new Set(executedFills(history).map((e) => String(e.data.order_id))).size;
-export function compareControl(history: Entry[], baseline: number): Verdict {
+/** Count each market separately so activity in one cannot hide duplicates in another. */
+export function executionsByMarket(history: Entry[]): Record<string, number> {
+  const markets = new Map<string, Set<string>>();
+  for (const fill of executedFills(history)) {
+    if (typeof fill.data.symbol !== "string")
+      throw new Error("Fill has no market symbol");
+    const symbol = fill.data.symbol.toLowerCase();
+    const orders = markets.get(symbol) ?? new Set<string>();
+    orders.add(String(fill.data.order_id));
+    markets.set(symbol, orders);
+  }
+  return Object.fromEntries(
+    [...markets].map(([symbol, orders]) => [symbol, orders.size]),
+  );
+}
+export function compareControl(
+  history: Entry[],
+  baseline: number,
+  byMarket?: Record<string, number>,
+): Verdict {
   const fills = executedFills(history);
   const count = executedOrders(history);
-  const suspected = count > baseline;
+  const actual = byMarket ? executionsByMarket(history) : {};
+  const excess = Object.entries(actual).filter(
+    ([symbol, count]) =>
+      count > (Object.hasOwn(byMarket!, symbol) ? byMarket![symbol]! : 0),
+  );
+  const suspected = count > baseline || excess.length > 0;
   return {
     rule: "at_most_once",
     pass: !suspected,
     certainty: "suspected",
     evidence: suspected ? fills.map((e) => e.seq) : [],
-    note: `${count} executed orders versus ${baseline} in the fault-free control. ${suspected ? "Suspected duplicate; strategy changes can also increase executions." : "No excess executions observed; intent-level uniqueness is not proven."}`,
+    note: `${count} executed orders versus ${baseline} in the fault-free control. ${excess.length ? `Market excess: ${excess.map(([symbol, count]) => `${symbol}=${count}`).join(", ")}. ` : ""}${suspected ? "Suspected duplicate; strategy changes can also increase executions." : "No excess executions observed; intent-level uniqueness is not proven."}`,
   };
 }

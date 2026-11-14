@@ -46,6 +46,7 @@ export abstract class SampleBot implements BotAdapter {
   constructor(options: BotOptions = {}) {
     this.options = {
       timeoutMs: 1000,
+      startupTimeoutMs: 5000,
       staleMs: 10000,
       attempts: 3,
       retryMs: 100,
@@ -54,6 +55,7 @@ export abstract class SampleBot implements BotAdapter {
     };
     for (const key of [
       "timeoutMs",
+      "startupTimeoutMs",
       "staleMs",
       "attempts",
       "retryMs",
@@ -132,7 +134,7 @@ export abstract class SampleBot implements BotAdapter {
       const timer = setTimeout(() => {
         socket.terminate();
         reject(new Error("Price stream connection timed out"));
-      }, this.options.timeoutMs);
+      }, this.options.startupTimeoutMs);
       socket.once("open", () => {
         clearTimeout(timer);
         feed.connected = true;
@@ -170,7 +172,7 @@ export abstract class SampleBot implements BotAdapter {
             new MarketUnavailableError("No initial market price received"),
           );
           socket.terminate();
-        }, this.options.timeoutMs);
+        }, this.options.startupTimeoutMs);
         socket.on("message", ready);
         socket.once("close", closed);
         ready();

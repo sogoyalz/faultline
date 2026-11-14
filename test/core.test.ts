@@ -5,6 +5,7 @@ import { Book } from "../src/exchange/book.js";
 import { History } from "../src/history/index.js";
 import {
   atMostOnce,
+  compareControl,
   position,
   stalePrices,
   check,
@@ -332,4 +333,17 @@ it("measures the longest divergence across watched and settlement samples", () =
   const quiet = new History(() => 0);
   quiet.add("position_watch", { run_ms: 0, matches: true });
   expect(position(quiet.entries, final).longest_divergence_ms).toBeUndefined();
+});
+
+it("does not hide a market's duplicate behind another market's missing execution", () => {
+  const h = new History(() => 0);
+  h.add("fill", { symbol: "ethbtc", order_id: "1", amount: "0.001" });
+  h.add("fill", { symbol: "ethbtc", order_id: "2", amount: "0.001" });
+  const result = compareControl(h.entries, 2, { ethbtc: 1, btcusd: 1 });
+  expect(result).toMatchObject({
+    pass: false,
+    certainty: "suspected",
+    evidence: [1, 2],
+  });
+  expect(compareControl(h.entries, 2).pass).toBe(true);
 });

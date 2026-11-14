@@ -18,8 +18,16 @@ import { fileURLToPath } from "node:url";
 import { z } from "zod";
 import type { BotAdapter, BotEnvironment } from "../../adapters/types.js";
 import { GeminiClient } from "../../bots/shared/client.js";
-import { decimal, units } from "../../bots/shared/money.js";
+import { units } from "../../bots/shared/money.js";
 import { ManagedProcess, freePort, sleep } from "../process.js";
+
+import {
+  adapterMarkets,
+  applyFill,
+  initialBalances,
+  positionStrings,
+} from "../markets.js";
+import type { MarketSpec } from "../../src/exchange/markets.js";
 
 const STARTUP_MS = 120_000;
 const QUIESCE_MS = 30_000;
@@ -33,45 +41,36 @@ const strategies = join(
 
 const orderSchema = z.object({
   ft_order_side: z.enum(["buy", "sell"]),
-  filled: z.number().nullable(),
+  filled: z.number().nonnegative().nullable(),
+  cost: z.number().nonnegative().optional(),
   safe_price: z.number().nullable(),
   average: z.number().nullable().optional(),
   is_open: z.boolean(),
 });
 const tradeSchema = z.object({
   trade_id: z.number(),
+  pair: z.string(),
   has_open_orders: z.boolean().optional(),
   orders: z.array(orderSchema),
 });
 /** `/status` lists open trades; `/trades` lists closed trades only. */
 const openSchema = z.array(tradeSchema);
-const closedSchema = z.object({ trades: z.array(tradeSchema) });
+const closedSchema = z.object({
+  trades: z.array(tradeSchema),
+  total_trades: z.number().int().nonnegative(),
+  offset: z.number().int().nonnegative(),
+});
 
 /** Float from Freqtrade's API to fixed eight-decimal units. */
 const fixed = (value: number): bigint => units(value.toFixed(8));
 
-export class FreqtradeAdapter implements BotAdapter {
+export class FreqtradeWorker {
   private process?: ManagedProcess;
   private directory?: string;
   private api = "";
-  private initial: Record<"btc" | "usd", bigint> = { btc: 0n, usd: 0n };
+  constructor(private markets: MarketSpec[]) {}
   async start(env: BotEnvironment): Promise<void> {
     if (this.process) throw new Error("Freqtrade adapter already started");
-    if (
-      env.symbols &&
-      (env.symbols.length !== 1 || env.symbols[0] !== "btcusd")
-    )
-      throw new Error(
-        "The bundled freqtrade probe supports only BTC/USD; use a BTC/USD scenario or a custom adapter",
-      );
-    // Starting balances, read before Freqtrade runs.
-    const balances = z
-      .array(z.object({ currency: z.string(), amount: z.string() }))
-      .parse(await new GeminiClient(env, 5000).post("/v1/balances"));
-    for (const asset of ["btc", "usd"] as const)
-      this.initial[asset] = units(
-        balances.find((b) => b.currency.toLowerCase() === asset)?.amount ?? "0",
-      );
     this.directory = await mkdtemp(join(tmpdir(), "faultline-freqtrade-"));
     const port = await freePort();
     this.api = `http://127.0.0.1:${port}/api/v1`;
@@ -86,9 +85,9 @@ export class FreqtradeAdapter implements BotAdapter {
       },
     };
     const config = {
-      max_open_trades: 1,
-      stake_currency: "USD",
-      stake_amount: 60,
+      max_open_trades: this.markets.length,
+      stake_currency: this.markets[0]!.quote.toUpperCase(),
+      stake_amount: this.markets[0]!.quote === "btc" ? 0.001 : 60,
       tradable_balance_ratio: 0.99,
       dry_run: false,
       cancel_open_orders_on_exit: false,
@@ -116,7 +115,9 @@ export class FreqtradeAdapter implements BotAdapter {
         secret: env.apiSecret,
         ccxt_config: urls,
         ccxt_async_config: urls,
-        pair_whitelist: ["BTC/USD"],
+        pair_whitelist: this.markets.map((m) =>
+          `${m.base}/${m.quote}`.toUpperCase(),
+        ),
       },
       pairlists: [{ method: "StaticPairList" }],
       api_server: {
@@ -197,38 +198,59 @@ export class FreqtradeAdapter implements BotAdapter {
     // the settlement window and position check record what happens next.
   }
   /** Holdings implied by Freqtrade's own records of executed orders. */
-  async position(): Promise<Record<string, string>> {
+  async position(): Promise<Record<string, bigint>> {
+    if (this.process && !this.process.alive())
+      throw new Error(`Freqtrade exited: ${this.process.output}`);
     const open = openSchema.parse(await this.request("/status"));
-    const { trades: closed } = closedSchema.parse(
-      await this.request("/trades?limit=500"),
-    );
-    if (closed.length >= 500)
-      throw new Error(
-        "Freqtrade trade history reached the 500-record limit; position cannot be verified completely",
+    const closed: z.infer<typeof tradeSchema>[] = [];
+    let total: number | undefined;
+    for (let offset = 0; ; offset += 500) {
+      const page = closedSchema.parse(
+        await this.request(
+          `/trades?limit=500&offset=${offset}&order_by_id=true`,
+        ),
       );
+      total ??= page.total_trades;
+      if (total > 100000)
+        throw new Error(
+          "Freqtrade history exceeds the 100000-trade safety limit",
+        );
+      if (page.offset !== offset || page.total_trades !== total)
+        throw new Error(
+          "Freqtrade history changed during pagination; retry after settlement",
+        );
+      closed.push(...page.trades);
+      if (closed.length >= total) break;
+      if (page.trades.length !== 500)
+        throw new Error("Incomplete Freqtrade history page");
+    }
+    if (new Set(closed.map((t) => t.trade_id)).size !== total)
+      throw new Error("Incomplete or duplicate Freqtrade trade history");
     // A trade can close between the two API calls. Count its latest record once.
     const trades = [
       ...new Map(
         [...open, ...closed].map((trade) => [trade.trade_id, trade]),
       ).values(),
     ];
-    let btc = this.initial.btc;
-    let usd = this.initial.usd;
-    for (const trade of trades)
+    const balances: Record<string, bigint> = {};
+    for (const trade of trades) {
+      const market = this.markets.find(
+        (m) => `${m.base}/${m.quote}`.toUpperCase() === trade.pair,
+      );
+      if (!market) throw new Error(`Unexpected Freqtrade pair ${trade.pair}`);
       for (const order of trade.orders) {
         if (!order.filled) continue;
         const amount = fixed(order.filled);
         const price = fixed(order.average ?? order.safe_price ?? 0);
-        const quote = (amount * price) / 100000000n;
-        if (order.ft_order_side === "buy") {
-          btc += amount;
-          usd -= quote;
-        } else {
-          btc -= amount;
-          usd += quote;
-        }
+        const quote =
+          order.cost === undefined
+            ? (amount * price) / 100000000n
+            : fixed(order.cost);
+        if (price <= 0n) throw new Error("Filled Freqtrade order has no price");
+        applyFill(balances, market, order.ft_order_side, amount, quote);
       }
-    return { btc: decimal(btc), usd: decimal(usd) };
+    }
+    return balances;
   }
   async stop(): Promise<void> {
     await this.process?.stop();
@@ -237,6 +259,59 @@ export class FreqtradeAdapter implements BotAdapter {
       console.error(`Freqtrade working directory: ${this.directory}`);
     else await rm(this.directory, { recursive: true, force: true });
     this.directory = undefined;
+  }
+}
+/** One process per quote currency; all processes trade the same simulated account. */
+export class FreqtradeAdapter implements BotAdapter {
+  private workers: FreqtradeWorker[] = [];
+  private initial: Record<string, bigint> = {};
+  private started = false;
+  async start(env: BotEnvironment): Promise<void> {
+    if (this.started) throw new Error("Freqtrade adapter already started");
+    const markets = adapterMarkets(env);
+    const groups = new Map<string, MarketSpec[]>();
+    for (const market of markets)
+      groups.set(market.quote, [...(groups.get(market.quote) ?? []), market]);
+    if (
+      groups.size > 1 &&
+      [...groups.keys()].some((quote) => !env.sessions?.[quote])
+    )
+      throw new Error(
+        "Multiple quote currencies require separate REST sessions",
+      );
+    this.started = true;
+    try {
+      const balances = z
+        .array(z.object({ currency: z.string(), amount: z.string() }))
+        .parse(await new GeminiClient(env, 5000).post("/v1/balances"));
+      this.initial = initialBalances(balances);
+      for (const [quote, group] of groups) {
+        const worker = new FreqtradeWorker(group);
+        this.workers.push(worker);
+        await worker.start({ ...env, ...env.sessions?.[quote] });
+      }
+    } catch (error) {
+      await this.stop();
+      throw error;
+    }
+  }
+  async quiesce(): Promise<void> {
+    await Promise.all(this.workers.map((worker) => worker.quiesce()));
+  }
+  async position(): Promise<Record<string, string>> {
+    const balances = { ...this.initial };
+    for (const worker of this.workers)
+      for (const [asset, delta] of Object.entries(await worker.position()))
+        balances[asset] = (balances[asset] ?? 0n) + delta;
+    return positionStrings(balances);
+  }
+  async stop(): Promise<void> {
+    const workers = this.workers.splice(0);
+    const results = await Promise.allSettled(
+      workers.map((worker) => worker.stop()),
+    );
+    const failed = results.find((r) => r.status === "rejected");
+    if (failed?.status === "rejected") throw failed.reason;
   }
 }
 export function createBot(): BotAdapter {

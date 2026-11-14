@@ -269,3 +269,29 @@ it("keeps exact decimal precision and rejects malformed amounts", () => {
   for (const amount of ["NaN", "-1", "1e-8", "0.123456789"])
     expect(() => units(amount)).toThrow();
 });
+
+it("allows a slow first price without extending the order timeout", async () => {
+  const ex = await exchange();
+  ex.ws.removeAllListeners("connection");
+  ex.ws.on("connection", (socket) => {
+    const timer = setTimeout(
+      () =>
+        socket.send(
+          JSON.stringify({
+            type: "update",
+            events: [{ type: "trade", price: "60000" }],
+          }),
+        ),
+      100,
+    );
+    socket.once("close", () => clearTimeout(timer));
+  });
+  const bot = new CarefulBot({
+    ...options,
+    timeoutMs: 30,
+    startupTimeoutMs: 1000,
+  });
+  await start(bot, ex);
+  await bot.placeIntent(intent);
+  expect(ex.orders).toHaveLength(1);
+});

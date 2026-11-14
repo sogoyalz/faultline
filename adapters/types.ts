@@ -6,6 +6,8 @@ export interface BotEnvironment {
   apiSecret: string;
   /** Lowercase symbols of every simulated market; absent means `btcusd`. */
   symbols?: string[];
+  /** Separate REST nonce domains sharing the same simulated account, by quote asset. */
+  sessions?: Record<string, { apiKey: string; apiSecret: string }>;
 }
 export interface Intent {
   id: string;
@@ -25,6 +27,8 @@ export interface BotAdapter {
 }
 export interface BotOptions {
   timeoutMs?: number;
+  /** Startup deadline is independent of intentionally short order deadlines. */
+  startupTimeoutMs?: number;
   staleMs?: number;
   attempts?: number;
   retryMs?: number;

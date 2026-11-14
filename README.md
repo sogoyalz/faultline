@@ -167,8 +167,22 @@ duplicates. See [design and adapter details](docs/design.md) for requirements an
 
 ### Freqtrade and Hummingbot
 
-The bundled probes support BTC/USD only and reject other market configurations
-before launching. Custom adapters can use every symbol in `BotEnvironment.symbols`.
+Both adapters support BTC/USD, ETH/USD, SOL/USD, and ETH/BTC. They select markets
+from the scenario. Freqtrade runs one process per quote currency, with separate
+REST nonce sessions sharing the same account; Hummingbot uses one connector for
+all configured pairs. Positions are reconstructed from each bot's own trade
+records, including non-dollar quote assets.
+
+After setting the installation paths described in the adapter READMEs:
+
+```sh
+npm start -- run scenarios/external-multi-market.yaml --bot dist/adapters/freqtrade/index.js
+npm start -- run scenarios/external-multi-market.yaml --bot dist/adapters/hummingbot/index.js
+```
+
+Both healthy runs should execute in all four markets and pass every check. These
+are autonomous probes, so the scenario gives them wall-clock time to trade;
+use this example rather than the short sample-bot scenarios.
 
 `adapters/freqtrade` runs an unmodified [Freqtrade](https://www.freqtrade.io/)
 process in live mode against the simulated exchange. See
@@ -200,8 +214,10 @@ ledger properties, checker edge cases, CLI workflows, shrinking, deterministic
 schedules, and 200 seeded careful-bot runs. `npm test` builds first and discovers
 source tests only. Freqtrade and Hummingbot integration tests run only when
 `FAULTLINE_FREQTRADE` or `FAULTLINE_HUMMINGBOT_PYTHON` points to an installation.
+CI installs pinned versions of both bots and runs their integration suites,
+including the four-market scenario. Release packaging waits for those jobs.
 
-Version 0.2.0 can also be built as a distribution archive. See
+Version 0.3.0 can also be built as a distribution archive. See
 [release instructions](docs/releases.md) and the [changelog](CHANGELOG.md).
 
 ## Docker

@@ -64,6 +64,7 @@ export interface ExchangeEnvironment {
   apiSecret: string;
   /** Lowercase symbols of every simulated market. */
   symbols: string[];
+  sessions: Record<string, { apiKey: string; apiSecret: string }>;
 }
 const header = (req: IncomingMessage, name: string): string | undefined => {
   const value = req.headers[name.toLowerCase()];
@@ -96,7 +97,7 @@ export class Exchange implements FastHost {
   readonly fast: FastApi;
   readonly apiKey = credentials.apiKey;
   readonly apiSecret = credentials.apiSecret;
-  private nonce = 0n;
+  private nonces = new Map<string, bigint>();
   private requestNumber = 0;
   private printId = 0;
   private dropEventsUntil = 0;
@@ -408,6 +409,15 @@ export class Exchange implements FastHost {
   get quotedPrice(): bigint {
     return this.markets[0]!.quotedPrice;
   }
+  /** Each quote group may run an independent REST client against the same account. */
+  private restKeys(): string[] {
+    return [
+      credentials.apiKey,
+      ...new Set(
+        this.markets.map((m) => `${credentials.apiKey}-${m.spec.quote}`),
+      ),
+    ];
+  }
   /** Verifies Gemini key, HMAC signature, endpoint, and nonce. */
   private authenticate(
     req: IncomingMessage,
@@ -421,7 +431,7 @@ export class Exchange implements FastHost {
     const supplied = Buffer.from(signature, "hex");
     if (
       !/^[a-fA-F0-9]{96}$/.test(signature) ||
-      header(req, "X-GEMINI-APIKEY") !== credentials.apiKey ||
+      !this.restKeys().includes(header(req, "X-GEMINI-APIKEY") ?? "") ||
       supplied.length !== expected.length ||
       !timingSafeEqual(supplied, expected)
     )
@@ -449,8 +459,9 @@ export class Exchange implements FastHost {
     const nonce =
       BigInt(whole) * 1_000_000_000n +
       BigInt(fraction.slice(0, 9).padEnd(9, "0"));
-    if (nonce <= this.nonce) throw new Error("InvalidNonce");
-    this.nonce = nonce;
+    const key = header(req, "X-GEMINI-APIKEY")!;
+    if (nonce <= (this.nonces.get(key) ?? 0n)) throw new Error("InvalidNonce");
+    this.nonces.set(key, nonce);
     return payload;
   }
   private privateRequest(
@@ -974,6 +985,15 @@ export class Exchange implements FastHost {
       wsUrl: `ws://${hostname}:${address.port}/v1/marketdata/${this.markets[0]!.symbol}`,
       ...credentials,
       symbols: this.markets.map((m) => m.symbol),
+      sessions: Object.fromEntries(
+        this.markets.map((m) => [
+          m.spec.quote,
+          {
+            apiKey: `${credentials.apiKey}-${m.spec.quote}`,
+            apiSecret: credentials.apiSecret,
+          },
+        ]),
+      ),
     };
   }
   beginIntent(number: number, id: string, attributed = true): void {

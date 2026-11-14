@@ -11,6 +11,7 @@ import { Exchange } from "../exchange/server.js";
 import {
   check,
   executedOrders,
+  executionsByMarket,
   position,
   finalSchema,
 } from "../checkers/index.js";
@@ -177,6 +178,9 @@ async function runOnce(
         ? {
             control_executions:
               controlCount ?? executedOrders(exchange.history.entries),
+            control_market_executions: executionsByMarket(
+              control?.history ?? exchange.history.entries,
+            ),
           }
         : {}),
     };

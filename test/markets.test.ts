@@ -198,8 +198,35 @@ it("rejects ambiguous markets, invalid workloads and sub-tick liquidity", () => 
       .markets[0]!.symbol,
   ).toBe("btcusd");
 });
-it("rejects unsupported bundled probes before launching external processes", async () => {
+it("rejects unknown markets before launching external processes", async () => {
   const { env } = await setup();
   for (const adapter of [new FreqtradeAdapter(), new HummingbotAdapter()])
-    await expect(adapter.start(env)).rejects.toThrow("supports only BTC/USD");
+    await expect(
+      adapter.start({ ...env, symbols: ["unknown"] }),
+    ).rejects.toThrow("Unsupported adapter market");
+});
+
+it("isolates session nonces while preserving replay rejection and shared balances", async () => {
+  const { env } = await setup();
+  const usd = { ...env, ...env.sessions.usd! };
+  const btc = { ...env, ...env.sessions.btc! };
+  const first = new GeminiClient(usd, 1000);
+  const second = new GeminiClient(btc, 1000);
+  expect(await first.post("/v1/balances")).toEqual(
+    await second.post("/v1/balances"),
+  );
+  await expect(
+    new GeminiClient(usd, 1000).post("/v1/balances"),
+  ).rejects.toThrow("InvalidNonce");
+  await expect(
+    new GeminiClient({ ...env, apiKey: env.apiKey + "-unknown" }, 1000).post(
+      "/v1/balances",
+    ),
+  ).rejects.toThrow("InvalidSignature");
+  await first.post("/v1/order/new", order("ethbtc"));
+  const balances = (await second.post("/v1/balances")) as {
+    currency: string;
+    amount: string;
+  }[];
+  expect(balances.find((b) => b.currency === "BTC")!.amount).toBe("0.99995000");
 });

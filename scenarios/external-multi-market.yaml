@@ -1,0 +1,13 @@
+name: external-multi-market
+markets:
+  - symbol: btcusd
+  - symbol: ethusd
+  - symbol: solusd
+  - symbol: ethbtc
+workload:
+  intents: 20
+  ticks_per_intent: 5
+tick_ms: 200
+settle_ms: 3000
+timeout_ms: 1000
+faults: []

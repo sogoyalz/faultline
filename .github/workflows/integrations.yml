@@ -1,0 +1,47 @@
+name: External bot integrations
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  external-bot:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bot: freqtrade
+            python: "3.13"
+            package: "freqtrade==2026.10"
+          - bot: hummingbot
+            python: "3.12"
+            package: "hummingbot==20260922"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-python@v6
+        with:
+          python-version: ${{ matrix.python }}
+      - run: npm ci
+      - run: npm run build
+      - name: Install pinned external bot
+        env:
+          BOT_PACKAGE: ${{ matrix.package }}
+        run: |
+          python -m venv "$RUNNER_TEMP/bot-env"
+          "$RUNNER_TEMP/bot-env/bin/python" -m pip install "$BOT_PACKAGE"
+      - name: Test real connector and strategy
+        env:
+          BOT: ${{ matrix.bot }}
+        run: |
+          if [ "$BOT" = freqtrade ]; then
+            export FAULTLINE_FREQTRADE="$RUNNER_TEMP/bot-env/bin/freqtrade"
+          else
+            export FAULTLINE_HUMMINGBOT_PYTHON="$RUNNER_TEMP/bot-env/bin/python"
+          fi
+          npx vitest run "test/$BOT.test.ts"

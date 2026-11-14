@@ -20,8 +20,16 @@ import { createWriteStream } from "node:fs";
 import { z } from "zod";
 import type { BotAdapter, BotEnvironment } from "../../adapters/types.js";
 import { GeminiClient } from "../../bots/shared/client.js";
-import { decimal, units } from "../../bots/shared/money.js";
+import { units } from "../../bots/shared/money.js";
 import { ManagedProcess, freePort, sleep } from "../process.js";
+
+import {
+  adapterMarkets,
+  applyFill,
+  initialBalances,
+  positionStrings,
+} from "../markets.js";
+import type { MarketSpec } from "../../src/exchange/markets.js";
 
 const STARTUP_MS = 120_000;
 const QUIESCE_MS = 30_000;
@@ -33,6 +41,7 @@ const driver = join(
 const stateSchema = z.object({
   fills: z.array(
     z.object({
+      pair: z.string(),
       side: z.enum(["buy", "sell"]),
       amount: z.string(),
       price: z.string(),
@@ -45,23 +54,17 @@ export class HummingbotAdapter implements BotAdapter {
   private process?: ManagedProcess;
   private directory?: string;
   private api = "";
-  private initial: Record<"btc" | "usd", bigint> = { btc: 0n, usd: 0n };
+  private initial: Record<string, bigint> = {};
+  private markets: MarketSpec[] = [];
+  private log?: ReturnType<typeof createWriteStream>;
+  private logError?: Error;
   async start(env: BotEnvironment): Promise<void> {
     if (this.process) throw new Error("Hummingbot adapter already started");
-    if (
-      env.symbols &&
-      (env.symbols.length !== 1 || env.symbols[0] !== "btcusd")
-    )
-      throw new Error(
-        "The bundled hummingbot probe supports only BTC/USD; use a BTC/USD scenario or a custom adapter",
-      );
+    this.markets = adapterMarkets(env);
     const balances = z
       .array(z.object({ currency: z.string(), amount: z.string() }))
       .parse(await new GeminiClient(env, 5000).post("/v1/balances"));
-    for (const asset of ["btc", "usd"] as const)
-      this.initial[asset] = units(
-        balances.find((b) => b.currency.toLowerCase() === asset)?.amount ?? "0",
-      );
+    this.initial = initialBalances(balances);
     this.directory = await mkdtemp(join(tmpdir(), "faultline-hummingbot-"));
     const port = await freePort();
     this.api = `http://127.0.0.1:${port}`;
@@ -77,6 +80,8 @@ export class HummingbotAdapter implements BotAdapter {
         env.apiKey,
         "--secret",
         env.apiSecret,
+        "--pairs",
+        this.markets.map((m) => `${m.base}-${m.quote}`.toUpperCase()).join(","),
         "--port",
         String(port),
         "--first-order-delay",
@@ -84,9 +89,14 @@ export class HummingbotAdapter implements BotAdapter {
       ],
       this.directory,
     );
-    const log = createWriteStream(join(this.directory, "hummingbot.log"));
-    this.process.child.stdout?.pipe(log);
-    this.process.child.stderr?.pipe(log);
+    const log = (this.log = createWriteStream(
+      join(this.directory, "hummingbot.log"),
+    ));
+    log.on("error", (error) => {
+      this.logError = error;
+    });
+    this.process.child.stdout?.pipe(log, { end: false });
+    this.process.child.stderr?.pipe(log, { end: false });
     const deadline = Date.now() + STARTUP_MS;
     while (Date.now() < deadline) {
       if (!this.process.alive())
@@ -129,20 +139,35 @@ export class HummingbotAdapter implements BotAdapter {
   }
   /** Holdings implied by the fills Hummingbot reported. */
   async position(): Promise<Record<string, string>> {
+    if (this.logError) throw this.logError;
+    if (this.process && !this.process.alive())
+      throw new Error(`Hummingbot exited: ${this.process.output}`);
     const { fills } = stateSchema.parse(await this.request("/state"));
-    let btc = this.initial.btc;
-    let usd = this.initial.usd;
+    const balances = { ...this.initial };
     for (const fill of fills) {
-      const amount = units(Number(fill.amount).toFixed(8));
-      const quote =
-        (amount * units(Number(fill.price).toFixed(8))) / 100000000n;
-      btc += fill.side === "buy" ? amount : -amount;
-      usd += fill.side === "buy" ? -quote : quote;
+      const market = this.markets.find(
+        (m) => `${m.base}-${m.quote}`.toUpperCase() === fill.pair,
+      );
+      if (!market) throw new Error(`Unexpected Hummingbot pair ${fill.pair}`);
+      const amount = units(fill.amount);
+      const value = (amount * units(fill.price)) / 100000000n;
+      applyFill(balances, market, fill.side, amount, value);
     }
-    return { btc: decimal(btc), usd: decimal(usd) };
+    return positionStrings(balances);
   }
   async stop(): Promise<void> {
     await this.process?.stop();
+    if (this.log && !this.log.destroyed) {
+      const log = this.log;
+      await new Promise<void>((resolve, reject) => {
+        log.once("error", reject);
+        log.end(() => {
+          log.off("error", reject);
+          resolve();
+        });
+      });
+      this.log = undefined;
+    }
     if (!this.directory) return;
     if (process.env.FAULTLINE_HUMMINGBOT_KEEP)
       console.error(`Hummingbot working directory: ${this.directory}`);

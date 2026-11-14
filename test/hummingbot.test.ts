@@ -32,3 +32,18 @@ describe.skipIf(!enabled)("Hummingbot Gemini connector", () => {
     expect(v.position).toMatchObject({ pass: true });
   }, 180_000);
 });
+
+describe.skipIf(!enabled)("multi-market adapter", () => {
+  it("trades every configured pair and reconciles the shared account", async () => {
+    const result = await run(
+      await loadScenario("scenarios/external-multi-market.yaml"),
+      adapter,
+    );
+    expect(result.result.verdicts.every((v) => v.pass)).toBe(true);
+    const fills = result.history.filter((e) => e.event === "fill");
+    expect(new Set(fills.map((e) => e.data.symbol))).toEqual(
+      new Set(["btcusd", "ethusd", "solusd", "ethbtc"]),
+    );
+    expect(fills).toHaveLength(4);
+  }, 240_000);
+});
