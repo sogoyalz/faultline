@@ -1,0 +1,12 @@
+# The exchange accepts and fills Freqtrade's first order, then drops the reply.
+name: freqtrade-lost-ack
+workload:
+  intents: 20
+  ticks_per_intent: 5
+tick_ms: 200
+settle_ms: 3000
+timeout_ms: 1000
+faults:
+  - type: lost_ack
+    every: 1
+    limit: 1

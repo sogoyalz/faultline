@@ -113,3 +113,28 @@ it("careful bot passes 200 seeded schedules", async () => {
     ).toBe(true);
   }
 }, 30000);
+
+it("runs a fresh autonomous control, persists it, and labels excess executions as suspected", async () => {
+  const s = scenario([{ type: "lost_ack", every: 1, limit: 1 }]);
+  s.tick_ms = 5;
+  const result = await run(s, "test/fixtures/autonomous.mjs");
+  expect(result.control).toBeDefined();
+  expect(result.control!.scenario.faults).toEqual([]);
+  const verdict = result.result.verdicts.find((v) => v.rule === "at_most_once");
+  expect(verdict).toMatchObject({ pass: false, certainty: "suspected" });
+  expect(verdict!.note).toContain("2 executed orders versus 1");
+  expect(
+    result.history
+      .filter((e) => e.event === "fill")
+      .every((e) => e.data.intent_id === undefined),
+  ).toBe(true);
+  const root = await mkdtemp(join(tmpdir(), "faultline-control-"));
+  directories.push(root);
+  await saveRun(join(root, "run"), result);
+  expect(check(await readHistory(join(root, "run", "history.jsonl")))).toEqual(
+    result.result.verdicts,
+  );
+  expect(
+    await readFile(join(root, "run", "control", "result.json"), "utf8"),
+  ).toContain('"faults_fired": 0');
+});

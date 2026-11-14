@@ -3,7 +3,8 @@ import { units, decimal } from "../../bots/shared/money.js";
 import { Ledger, type Asset } from "./ledger.js";
 import type { History } from "../history/index.js";
 const input = z.object({
-  client_order_id: z.string().min(1).max(100),
+  // Recommended but optional on Gemini.
+  client_order_id: z.string().min(1).max(100).optional(),
   symbol: z.literal("btcusd"),
   side: z.enum(["buy", "sell"]),
   amount: z.string(),
@@ -14,7 +15,7 @@ const input = z.object({
 export interface ExchangeOrder {
   order_id: string;
   id: string;
-  client_order_id: string;
+  client_order_id?: string;
   symbol: "btcusd";
   exchange: "gemini";
   side: "buy" | "sell";
@@ -29,6 +30,22 @@ export interface ExchangeOrder {
   was_forced: false;
   options: string[];
 }
+export const ORDER_ID_BASE = 73_000_000_000_000_000n;
+export type OrderEventType =
+  "accepted" | "booked" | "fill" | "cancelled" | "closed";
+export interface FillDetail {
+  trade_id: string;
+  liquidity: "Taker";
+  price: string;
+  amount: string;
+  fee: string;
+  fee_currency: string;
+}
+export type OrderListener = (
+  type: OrderEventType,
+  order: ExchangeOrder,
+  detail?: { fill?: FillDetail; reason?: string },
+) => void;
 interface Stored {
   reply: ExchangeOrder;
   remaining: bigint;
@@ -41,6 +58,8 @@ interface Stored {
 export class Book {
   readonly orders = new Map<string, Stored>();
   readonly trades: Record<string, unknown>[] = [];
+  /** Receives order lifecycle changes, in the order they happen. */
+  onEvent?: OrderListener;
   constructor(
     readonly ledger: Ledger,
     private history: History,
@@ -58,7 +77,8 @@ export class Book {
     const asset = p.side === "buy" ? "usd" : "btc";
     const reserve = p.side === "buy" ? (amount * price) / 100000000n : amount;
     this.ledger.reserve(asset, reserve);
-    const id = String(this.orders.size + 1);
+    // Gemini order IDs are 17 digits, beyond exact JavaScript numbers.
+    const id = String(ORDER_ID_BASE + BigInt(this.orders.size + 1));
     const reply: ExchangeOrder = {
       order_id: id,
       id,
@@ -88,9 +108,11 @@ export class Book {
     };
     this.orders.set(id, order);
     this.history.add("order_accepted", { ...reply, intent_id });
+    this.emit("accepted", reply);
     this.match(order);
     if (p.options.includes("immediate-or-cancel") && order.remaining > 0n)
-      this.cancel(id);
+      this.cancel(id, "ImmediateOrCancelWouldPost");
+    else if (reply.is_live) this.emit("booked", reply);
     return { ...reply };
   }
   private match(order: Stored): void {
@@ -144,6 +166,24 @@ export class Book {
     };
     this.trades.push(trade);
     this.history.add("fill", trade);
+    this.emit("fill", r, {
+      fill: {
+        trade_id: String(trade.tid),
+        liquidity: "Taker",
+        price: trade.price,
+        amount: trade.amount,
+        fee: trade.fee_amount,
+        fee_currency: trade.fee_currency,
+      },
+    });
+    if (!r.is_live) this.emit("closed", r);
+  }
+  private emit(
+    type: OrderEventType,
+    order: ExchangeOrder,
+    detail?: { fill?: FillDetail; reason?: string },
+  ): void {
+    this.onEvent?.(type, { ...order }, detail);
   }
   tick(price: bigint): void {
     this.price = price;
@@ -167,18 +207,28 @@ export class Book {
       );
     for (const order of active) this.match(order);
   }
-  status(payload: Record<string, unknown>): ExchangeOrder {
+  /**
+   * Lookup by order ID returns one order. Lookup by client order ID returns an
+   * array, as the sandbox does; with a repeated client ID the sandbox returned
+   * one row, and this returns the earliest matching order.
+   */
+  status(payload: { order_id: string }): ExchangeOrder;
+  status(payload: Record<string, unknown>): ExchangeOrder | ExchangeOrder[];
+  status(payload: Record<string, unknown>): ExchangeOrder | ExchangeOrder[] {
     if (Boolean(payload.order_id) === Boolean(payload.client_order_id))
       throw new Error("InvalidOrderLookup");
-    const order = payload.order_id
-      ? this.orders.get(String(payload.order_id))
-      : [...this.orders.values()].find(
-          (o) => o.reply.client_order_id === payload.client_order_id,
-        );
+    if (payload.order_id) {
+      const order = this.orders.get(String(payload.order_id));
+      if (!order) throw new Error("OrderNotFound");
+      return { ...order.reply };
+    }
+    const order = [...this.orders.values()].find(
+      (o) => o.reply.client_order_id === payload.client_order_id,
+    );
     if (!order) throw new Error("OrderNotFound");
-    return { ...order.reply };
+    return [{ ...order.reply }];
   }
-  cancel(id: string): ExchangeOrder {
+  cancel(id: string, reason = "Requested"): ExchangeOrder {
     const order = this.orders.get(id);
     if (!order) throw new Error("OrderNotFound");
     if (order.reply.is_live) {
@@ -187,6 +237,8 @@ export class Book {
       order.reply.is_live = false;
       order.reply.is_cancelled = true;
       this.history.add("order_cancelled", { order_id: id });
+      this.emit("cancelled", order.reply, { reason });
+      this.emit("closed", order.reply);
     }
     return { ...order.reply };
   }

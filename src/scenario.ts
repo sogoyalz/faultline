@@ -21,7 +21,11 @@ const requestFault = z
   .strict();
 const streamFault = z
   .object({
-    type: z.enum(["frozen_prices", "silent_disconnect"]),
+    type: z.enum([
+      "frozen_prices",
+      "silent_disconnect",
+      "dropped_order_events",
+    ]),
     after_intent: count,
     for_ticks: count.default(150),
     index: z.number().int().nonnegative().optional(),

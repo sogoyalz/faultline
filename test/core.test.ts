@@ -302,3 +302,34 @@ it("uses exact accumulated execution value across differently priced partial fil
   expect(final.avg_execution_price).toBe("60000.01333611");
   expect(final.is_live).toBe(false);
 });
+
+it("reports observed settlement recovery and resets it after a relapse", () => {
+  const h = new History(() => 0);
+  const final = { bot: { btc: "1" }, exchange: { btc: "1" }, stale_ms: 10 };
+  h.add("position_sample", { elapsed_ms: 0, matches: false });
+  h.add("position_sample", { elapsed_ms: 50, matches: true });
+  expect(position(h.entries, final).recovery_ms).toBe(50);
+  h.add("position_sample", { elapsed_ms: 100, matches: false });
+  h.add("position_sample", { elapsed_ms: 150, matches: true });
+  expect(position(h.entries, final).recovery_ms).toBe(150);
+  expect(
+    position(h.entries, { ...final, bot: { btc: "0" } }).recovery_ms,
+  ).toBeNull();
+});
+
+it("measures the longest divergence across watched and settlement samples", () => {
+  const h = new History(() => 0);
+  const final = { bot: { btc: "1" }, exchange: { btc: "1" }, stale_ms: 10 };
+  h.add("position_watch", { run_ms: 0, matches: true });
+  h.add("position_watch", { run_ms: 100, matches: false });
+  h.add("position_watch", { run_ms: 400, matches: true });
+  h.add("position_watch", { run_ms: 500, matches: false });
+  h.add("position_sample", { run_ms: 650, elapsed_ms: 0, matches: true });
+  expect(position(h.entries, final).longest_divergence_ms).toBe(300);
+  h.add("position_sample", { run_ms: 700, elapsed_ms: 50, matches: false });
+  h.add("position_sample", { run_ms: 1700, elapsed_ms: 1050, matches: false });
+  expect(position(h.entries, final).longest_divergence_ms).toBe(1000);
+  const quiet = new History(() => 0);
+  quiet.add("position_watch", { run_ms: 0, matches: true });
+  expect(position(quiet.entries, final).longest_divergence_ms).toBeUndefined();
+});

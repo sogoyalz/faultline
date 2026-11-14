@@ -6,7 +6,12 @@ import type {
   BotOptions,
   Intent,
 } from "../../adapters/types.js";
-import { GeminiClient, safeUrl, type Order } from "./client.js";
+import {
+  ExchangeTransportError,
+  GeminiClient,
+  safeUrl,
+  type Order,
+} from "./client.js";
 import { decimal, units } from "./money.js";
 
 const update = z.object({
@@ -54,9 +59,24 @@ export abstract class SampleBot implements BotAdapter {
       );
     safeUrl(env.wsUrl, ["ws:", "wss:"]);
     this.client = new GeminiClient(env, this.options.timeoutMs);
+    // The balance read is side-effect free, so transient transport failures are retried.
+    let raw: unknown;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        raw = await this.client.post("/v1/balances");
+        break;
+      } catch (error) {
+        if (
+          !(error instanceof ExchangeTransportError) ||
+          attempt >= this.options.attempts
+        )
+          throw error;
+        await new Promise((r) => setTimeout(r, this.options.retryMs));
+      }
+    }
     const balances = z
       .array(z.object({ currency: z.string(), amount: z.string() }))
-      .parse(await this.client.post("/v1/balances"));
+      .parse(raw);
     for (const asset of ["btc", "usd"] as const) {
       this.positions[asset] = units(
         balances.find((b) => b.currency.toLowerCase() === asset)?.amount ?? "0",

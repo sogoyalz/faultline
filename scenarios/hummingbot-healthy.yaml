@@ -1,0 +1,10 @@
+# Hummingbot's Gemini connector with the driver's buy-once loop and no faults.
+# Run with: --bot dist/adapters/hummingbot/index.js (see adapters/hummingbot/README.md)
+name: hummingbot-healthy
+workload:
+  intents: 20
+  ticks_per_intent: 5
+tick_ms: 200
+settle_ms: 3000
+timeout_ms: 1000
+faults: []

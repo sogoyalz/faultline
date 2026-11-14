@@ -1,0 +1,518 @@
+{
+  "origin": "https://api.sandbox.gemini.com",
+  "captured_at": "2026-11-14T00:47:16.122Z",
+  "mode": "sandbox orders, type-only",
+  "results": [
+    {
+      "endpoint": "/v1/heartbeat",
+      "status": 200,
+      "shape": {
+        "result": "string"
+      }
+    },
+    {
+      "endpoint": "/v1/balances",
+      "status": 200,
+      "shape": {
+        "array": [
+          {
+            "type": "string",
+            "currency": "string",
+            "amount": "string",
+            "available": "string",
+            "availableForWithdrawal": "string",
+            "_timestamp": "string"
+          }
+        ]
+      }
+    },
+    {
+      "endpoint": "/v1/orders",
+      "status": 200,
+      "shape": {
+        "array": []
+      }
+    },
+    {
+      "endpoint": "/v1/mytrades",
+      "status": 200,
+      "shape": {
+        "array": []
+      }
+    },
+    {
+      "endpoint": "/v1/order/status",
+      "status": 404,
+      "reason": "OrderNotFound",
+      "shape": {
+        "result": "string",
+        "reason": "string",
+        "message": "string"
+      }
+    },
+    {
+      "endpoint": "order/new resting",
+      "status": 200,
+      "shape": {
+        "order_id": "string",
+        "id": "string",
+        "symbol": "string",
+        "exchange": "string",
+        "avg_execution_price": "string",
+        "side": "string",
+        "type": "string",
+        "timestamp": "string",
+        "timestampms": "number",
+        "is_live": "boolean",
+        "is_cancelled": "boolean",
+        "is_hidden": "boolean",
+        "was_forced": "boolean",
+        "executed_amount": "string",
+        "client_order_id": "string",
+        "options": {
+          "array": []
+        },
+        "price": "string",
+        "original_amount": "string",
+        "remaining_amount": "string"
+      }
+    },
+    {
+      "endpoint": "order/new repeated client id",
+      "status": 200,
+      "shape": {
+        "order_id": "string",
+        "id": "string",
+        "symbol": "string",
+        "exchange": "string",
+        "avg_execution_price": "string",
+        "side": "string",
+        "type": "string",
+        "timestamp": "string",
+        "timestampms": "number",
+        "is_live": "boolean",
+        "is_cancelled": "boolean",
+        "is_hidden": "boolean",
+        "was_forced": "boolean",
+        "executed_amount": "string",
+        "client_order_id": "string",
+        "options": {
+          "array": []
+        },
+        "price": "string",
+        "original_amount": "string",
+        "remaining_amount": "string"
+      }
+    },
+    {
+      "endpoint": "order/status by client id",
+      "status": 200,
+      "shape": {
+        "array": [
+          {
+            "order_id": "string",
+            "id": "string",
+            "symbol": "string",
+            "exchange": "string",
+            "avg_execution_price": "string",
+            "side": "string",
+            "type": "string",
+            "timestamp": "string",
+            "timestampms": "number",
+            "is_live": "boolean",
+            "is_cancelled": "boolean",
+            "is_hidden": "boolean",
+            "was_forced": "boolean",
+            "executed_amount": "string",
+            "client_order_id": "string",
+            "options": {
+              "array": []
+            },
+            "price": "string",
+            "original_amount": "string",
+            "remaining_amount": "string"
+          }
+        ]
+      }
+    },
+    {
+      "endpoint": "order/cancel",
+      "status": 200,
+      "shape": {
+        "order_id": "string",
+        "id": "string",
+        "symbol": "string",
+        "exchange": "string",
+        "avg_execution_price": "string",
+        "side": "string",
+        "type": "string",
+        "timestamp": "string",
+        "timestampms": "number",
+        "is_live": "boolean",
+        "is_cancelled": "boolean",
+        "is_hidden": "boolean",
+        "was_forced": "boolean",
+        "executed_amount": "string",
+        "client_order_id": "string",
+        "options": {
+          "array": []
+        },
+        "price": "string",
+        "original_amount": "string",
+        "remaining_amount": "string"
+      }
+    },
+    {
+      "endpoint": "order/cancel",
+      "status": 200,
+      "shape": {
+        "order_id": "string",
+        "id": "string",
+        "symbol": "string",
+        "exchange": "string",
+        "avg_execution_price": "string",
+        "side": "string",
+        "type": "string",
+        "timestamp": "string",
+        "timestampms": "number",
+        "is_live": "boolean",
+        "is_cancelled": "boolean",
+        "is_hidden": "boolean",
+        "was_forced": "boolean",
+        "executed_amount": "string",
+        "client_order_id": "string",
+        "options": {
+          "array": []
+        },
+        "price": "string",
+        "original_amount": "string",
+        "remaining_amount": "string"
+      }
+    },
+    {
+      "endpoint": "order/new marketable IOC",
+      "status": 200,
+      "shape": {
+        "order_id": "string",
+        "id": "string",
+        "symbol": "string",
+        "exchange": "string",
+        "avg_execution_price": "string",
+        "side": "string",
+        "type": "string",
+        "timestamp": "string",
+        "timestampms": "number",
+        "is_live": "boolean",
+        "is_cancelled": "boolean",
+        "is_hidden": "boolean",
+        "was_forced": "boolean",
+        "executed_amount": "string",
+        "client_order_id": "string",
+        "options": {
+          "array": ["string"]
+        },
+        "price": "string",
+        "original_amount": "string",
+        "remaining_amount": "string"
+      }
+    },
+    {
+      "endpoint": "mytrades after fill",
+      "status": 200,
+      "shape": {
+        "array": []
+      }
+    },
+    {
+      "endpoint": "order/new during v1 events",
+      "status": 200,
+      "shape": {
+        "order_id": "string",
+        "id": "string",
+        "symbol": "string",
+        "exchange": "string",
+        "avg_execution_price": "string",
+        "side": "string",
+        "type": "string",
+        "timestamp": "string",
+        "timestampms": "number",
+        "is_live": "boolean",
+        "is_cancelled": "boolean",
+        "is_hidden": "boolean",
+        "was_forced": "boolean",
+        "executed_amount": "string",
+        "client_order_id": "string",
+        "options": {
+          "array": []
+        },
+        "price": "string",
+        "original_amount": "string",
+        "remaining_amount": "string"
+      }
+    },
+    {
+      "endpoint": "order/cancel during v1 events",
+      "status": 200,
+      "shape": {
+        "order_id": "string",
+        "id": "string",
+        "symbol": "string",
+        "exchange": "string",
+        "avg_execution_price": "string",
+        "side": "string",
+        "type": "string",
+        "timestamp": "string",
+        "timestampms": "number",
+        "is_live": "boolean",
+        "is_cancelled": "boolean",
+        "is_hidden": "boolean",
+        "was_forced": "boolean",
+        "executed_amount": "string",
+        "client_order_id": "string",
+        "options": {
+          "array": []
+        },
+        "price": "string",
+        "original_amount": "string",
+        "remaining_amount": "string"
+      }
+    }
+  ],
+  "observations": {
+    "repeated_client_order_id": {
+      "first_status": 200,
+      "second_status": 200
+    },
+    "status_by_client_order_id": {
+      "is_array": true,
+      "rows": 1
+    },
+    "marketable_ioc": {
+      "status": 200,
+      "is_live": false,
+      "is_cancelled": false,
+      "executed": true
+    },
+    "v1_order_events": {
+      "opened": true,
+      "message_types": [
+        "subscription_ack",
+        "accepted",
+        "booked",
+        "cancelled",
+        "closed",
+        "heartbeat"
+      ],
+      "shapes": [
+        {
+          "type": "string",
+          "accountId": "number",
+          "subscriptionId": "string",
+          "symbolFilter": {
+            "array": []
+          },
+          "apiSessionFilter": {
+            "array": []
+          },
+          "eventTypeFilter": {
+            "array": []
+          }
+        },
+        {
+          "array": []
+        },
+        {
+          "array": [
+            {
+              "type": "string",
+              "order_id": "string",
+              "event_id": "string",
+              "account_name": "string",
+              "client_order_id": "string",
+              "api_session": "string",
+              "symbol": "string",
+              "side": "string",
+              "order_type": "string",
+              "timestamp": "string",
+              "timestampms": "number",
+              "is_live": "boolean",
+              "is_cancelled": "boolean",
+              "is_hidden": "boolean",
+              "original_amount": "string",
+              "price": "string",
+              "socket_sequence": "number"
+            }
+          ]
+        },
+        {
+          "array": [
+            {
+              "type": "string",
+              "order_id": "string",
+              "event_id": "string",
+              "account_name": "string",
+              "client_order_id": "string",
+              "api_session": "string",
+              "symbol": "string",
+              "side": "string",
+              "order_type": "string",
+              "timestamp": "string",
+              "timestampms": "number",
+              "is_live": "boolean",
+              "is_cancelled": "boolean",
+              "is_hidden": "boolean",
+              "avg_execution_price": "string",
+              "executed_amount": "string",
+              "remaining_amount": "string",
+              "original_amount": "string",
+              "price": "string",
+              "socket_sequence": "number"
+            }
+          ]
+        },
+        {
+          "array": [
+            {
+              "type": "string",
+              "order_id": "string",
+              "event_id": "string",
+              "reason": "string",
+              "account_name": "string",
+              "client_order_id": "string",
+              "api_session": "string",
+              "symbol": "string",
+              "side": "string",
+              "order_type": "string",
+              "timestamp": "string",
+              "timestampms": "number",
+              "is_live": "boolean",
+              "is_cancelled": "boolean",
+              "is_hidden": "boolean",
+              "avg_execution_price": "string",
+              "executed_amount": "string",
+              "remaining_amount": "string",
+              "original_amount": "string",
+              "price": "string",
+              "socket_sequence": "number"
+            }
+          ]
+        },
+        {
+          "type": "string",
+          "timestampms": "number",
+          "sequence": "number",
+          "trace_id": "string",
+          "socket_sequence": "number"
+        }
+      ]
+    },
+    "fast_api": {
+      "opened": true,
+      "reply_statuses": [null, "OPEN", null, null],
+      "order_id_digits": 17,
+      "depth_ids": [
+        [1793265811351693, 1793265811351693],
+        [1793265811351693, 1793265811351793],
+        [1793265811351793, 1793265811351838],
+        [1793265811351838, 1793265811351913],
+        [1793265811351913, 1793265811351949],
+        [1793265811351949, 1793265811352017]
+      ],
+      "replies": [
+        {
+          "id": "sub",
+          "status": 200,
+          "result": "undefined"
+        },
+        {
+          "id": "place",
+          "status": 200,
+          "result": {
+            "symbol": "string",
+            "orderId": "string",
+            "transactTime": "string",
+            "price": "string",
+            "status": "string",
+            "type": "string",
+            "side": "string"
+          }
+        },
+        {
+          "id": "cancel",
+          "status": 200,
+          "result": {
+            "orderId": "string",
+            "symbol": "string",
+            "status": "string"
+          }
+        },
+        {
+          "status": 200,
+          "result": {
+            "orderId": "string",
+            "symbol": "string",
+            "status": "string"
+          }
+        }
+      ],
+      "order_update_statuses": ["NEW", "CANCELED"],
+      "order_update_shape": {
+        "e": "string",
+        "E": "string",
+        "s": "string",
+        "i": "string",
+        "h": "string",
+        "c": "string",
+        "S": "string",
+        "o": "string",
+        "X": "string",
+        "p": "string",
+        "q": "string",
+        "z": "string",
+        "T": "string"
+      },
+      "first_depth_shape": {
+        "e": "string",
+        "E": "string",
+        "s": "string",
+        "U": "string",
+        "u": "string",
+        "b": {
+          "array": [
+            {
+              "array": ["string"]
+            }
+          ]
+        },
+        "a": {
+          "array": [
+            {
+              "array": ["string"]
+            }
+          ]
+        }
+      },
+      "first_depth_levels": {
+        "bids": 78,
+        "asks": 89
+      },
+      "depth_ids_contiguous": false,
+      "trade_shape": "null",
+      "balance_shape": {
+        "e": "string",
+        "E": "string",
+        "u": "string",
+        "B": {
+          "array": [
+            {
+              "a": "string",
+              "f": "string",
+              "c": "string"
+            }
+          ]
+        }
+      },
+      "event_time_digits": 19
+    }
+  }
+}

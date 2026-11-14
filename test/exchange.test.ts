@@ -35,6 +35,15 @@ it("serves the supported public and private endpoint shapes", async () => {
   });
   expect(order.executed_amount).toBe("0.00100000");
   expect((await client.status("i-1")).order_id).toBe(order.order_id);
+  // As on the sandbox: an array by client order ID, 404 for unknown orders,
+  // and 17-digit order IDs.
+  expect(
+    await client.post("/v1/order/status", { client_order_id: "i-1" }),
+  ).toEqual([expect.objectContaining({ order_id: order.order_id })]);
+  expect(order.order_id).toMatch(/^\d{17}$/);
+  await expect(
+    client.post("/v1/order/status", { client_order_id: "missing" }),
+  ).rejects.toThrow("404: OrderNotFound");
   expect(
     await client.post("/v1/order/cancel", { order_id: order.order_id }),
   ).toMatchObject({ is_live: false, is_cancelled: false });
@@ -81,5 +90,15 @@ it("rejects signature errors, stale nonces, mismatched paths and bodies", async 
   expect((await send("1")).status).toBe(400);
   expect((await send("2", "/v1/balances")).status).toBe(400);
   expect((await send("3", "/v1/heartbeat", false)).status).toBe(400);
-  expect((await send("4", "/v1/heartbeat", true, "{}")).status).toBe(400);
+  // A body may repeat signed fields, as CCXT does, but never add or change one.
+  expect((await send("4", "/v1/heartbeat", true, "{}")).status).toBe(200);
+  expect(
+    (await send("5", "/v1/heartbeat", true, '{"request":"/v1/heartbeat"}'))
+      .status,
+  ).toBe(200);
+  expect(
+    (await send("6", "/v1/heartbeat", true, '{"amount":"1"}')).status,
+  ).toBe(400);
+  expect((await send("7", "/v1/heartbeat", true, "not json")).status).toBe(400);
+  expect((await send("8", "/v1/heartbeat", true, "[]")).status).toBe(400);
 });

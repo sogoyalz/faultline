@@ -87,9 +87,11 @@ check: [at_most_once, position, stale_prices]
 ```
 
 Available faults: `lost_ack`, `late_ack`, `error_after_accept`, `rate_limit`,
-`frozen_prices`, and `silent_disconnect`. Request faults support `every`, `limit`,
-and `probability`; late replies also accept `delay_ms`. Stream faults accept
-`after_intent`; freezes also accept `for_ticks`. See `scenarios/` for healthy,
+`frozen_prices`, `silent_disconnect`, and `dropped_order_events`. Request faults
+support `every`, `limit`, and `probability`; late replies also accept `delay_ms`.
+Stream faults accept `after_intent`; freezes and dropped order events also accept
+`for_ticks`. Frozen prices stop every market data channel (REST and every websocket API); a silent disconnect closes every websocket; dropped order
+events silently lose private order events while `socket_sequence` gaps reveal it. See `scenarios/` for healthy,
 lost-reply, frozen-price, and mixed examples.
 
 Defaults include a 30-second settlement window, a 10-second stale-price threshold,
@@ -107,7 +109,26 @@ accounting, and IOC limit orders.
 
 External modules export `createBot(options)` and implement the adapter contract in
 `adapters/types.ts`. The runner passes the exchange URLs and fake credentials to
-`start`. See [design and adapter details](docs/design.md) for requirements and limits.
+`start`. Adapters without `placeIntent` run autonomously and are compared against a
+fresh fault-free control run; excess executions are reported as suspected
+duplicates. See [design and adapter details](docs/design.md) for requirements and limits.
+
+### Freqtrade and Hummingbot
+
+`adapters/freqtrade` runs an unmodified [Freqtrade](https://www.freqtrade.io/)
+process in live mode against the simulated exchange. See
+[its README](adapters/freqtrade/README.md) for setup and current findings. In
+short: Freqtrade passes healthy, late-reply, and rate-limit scenarios, but when an
+accepted order's reply is lost or replaced by an error, it places a second order
+and never reconciles the first, so its holdings drift from the exchange. It also
+trades on frozen market data.
+
+`adapters/hummingbot` runs [Hummingbot](https://hummingbot.org/)'s Gemini
+connector, which uses Gemini's current WebSocket API for market data, order
+events, and order entry. See [its README](adapters/hummingbot/README.md). It
+recovers lost replies by client order ID, but resends an order after an error
+reply (holding double, knowingly), and when order events are lost it can take up
+to two minutes to notice a fill.
 
 ## Tests and development
 
@@ -118,10 +139,12 @@ npm run lint
 npm run format:check
 ```
 
-The suite covers HTTP/WebSocket behavior, all six faults, planted bot failures,
+The suite covers HTTP/WebSocket behavior, all seven faults, CCXT and CCXT Pro
+contracts, planted bot failures,
 ledger properties, checker edge cases, CLI workflows, shrinking, deterministic
 schedules, and 200 seeded careful-bot runs. `npm test` builds first and discovers
-source tests only.
+source tests only. Freqtrade and Hummingbot integration tests run only when
+`FAULTLINE_FREQTRADE` or `FAULTLINE_HUMMINGBOT_PYTHON` points to an installation.
 
 ## Docker
 
@@ -142,8 +165,10 @@ docker run --rm -v "$PWD/runs:/results" faultline \
 
 This is a working local checker with a deliberately simplified BTC/USD market.
 It is not a backtester or a production exchange emulator. Public BTC/USD metadata is checked against a recorded Gemini sandbox response.
-CCXT interoperability is tested locally with documented adapter workarounds.
-Authenticated sandbox behavior and independent trading strategies remain unverified. See [design and limits](docs/design.md) for the matching model,
+CCXT and CCXT Pro interoperability is tested locally, and unmodified Freqtrade
+and Hummingbot's Gemini connector trade against the simulator. REST and websocket formats, including order
+placement and cancellation, were checked against the Gemini sandbox; see
+`test/fixtures/gemini-sandbox/README.md` for what was and was not established. See [design and limits](docs/design.md) for the matching model,
 time model, adapter assumptions, and remaining integration work.
 
 MIT licensed.

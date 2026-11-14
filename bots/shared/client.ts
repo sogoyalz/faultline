@@ -87,9 +87,17 @@ export class GeminiClient {
   async order(fields: Record<string, unknown>): Promise<Order> {
     return orderSchema.parse(await this.post("/v1/order/new", fields));
   }
+  /**
+   * Gemini's documentation shows one object; the sandbox returns an array when
+   * the lookup is by client order ID. Both are accepted.
+   */
   async status(id: string): Promise<Order> {
-    return orderSchema.parse(
-      await this.post("/v1/order/status", { client_order_id: id }),
+    const body = await this.post("/v1/order/status", { client_order_id: id });
+    const rows = Array.isArray(body) ? body : [body];
+    const row = rows.find(
+      (r) => r && typeof r === "object" && r.client_order_id === id,
     );
+    if (!row) throw new ApiError(404, "OrderNotFound");
+    return orderSchema.parse(row);
   }
 }

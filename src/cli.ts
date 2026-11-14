@@ -83,7 +83,7 @@ program
           runs.length === 1 ? directory : join(directory, `run-${i + 1}`);
         await saveRun(destination, run);
         console.log(
-          `${destination}: ${run.result.verdicts.map((v) => `${v.rule}=${v.pass ? "PASS" : "FAIL"}`).join(" ")}\nReport: ${join(destination, "report.html")}\nRejected or unresolved intents: ${run.result.intent_errors.length}`,
+          `${destination}: ${run.result.verdicts.map((v) => `${v.rule}=${v.pass ? "PASS" : "FAIL"}${v.certainty === "suspected" ? "(suspected)" : ""}`).join(" ")}\nReport: ${join(destination, "report.html")}\nRejected or unresolved intents: ${run.result.intent_errors.length}`,
         );
       }
       if (options.junit) {
@@ -177,7 +177,7 @@ program
   .command("list-faults")
   .action(() =>
     console.log(
-      "Order requests: lost_ack, late_ack, error_after_accept, rate_limit\n  on: order_new; every: 5; limit: 4; probability: 1; delay_ms: 200 (late_ack)\nPrice stream: frozen_prices, silent_disconnect\n  after_intent: N; for_ticks: 150 (freeze only)\nSchedules use counts. Stream intent schedules require the runner.",
+      "Order requests: lost_ack, late_ack, error_after_accept, rate_limit\n  on: order_new; every: 5; limit: 4; probability: 1; delay_ms: 200 (late_ack)\nStreams: frozen_prices, silent_disconnect, dropped_order_events\n  after_intent: N; for_ticks: 150 (freeze and dropped events)\nSchedules use counts. Stream intent schedules require the runner.",
     ),
   );
 try {

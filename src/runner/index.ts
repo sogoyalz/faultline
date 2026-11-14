@@ -8,7 +8,12 @@ import { ApiError, ExchangeTransportError } from "../../bots/shared/client.js";
 import { MarketUnavailableError } from "../../bots/shared/base.js";
 import { UncertainOrderError } from "../../bots/careful/index.js";
 import { Exchange } from "../exchange/server.js";
-import { check } from "../checkers/index.js";
+import {
+  check,
+  executedOrders,
+  position,
+  finalSchema,
+} from "../checkers/index.js";
 import { scenarioSchema, type Scenario } from "../scenario.js";
 import { html, type Result } from "../report/index.js";
 import type { Entry } from "../history/index.js";
@@ -31,22 +36,33 @@ async function createBot(
   if (
     !adapter ||
     typeof adapter !== "object" ||
-    !["start", "placeIntent", "position", "stop"].every(
+    !["start", "position", "stop"].every(
       (method) =>
         method in adapter && typeof Reflect.get(adapter, method) === "function",
     )
   )
-    throw new Error(
-      "Adapter must implement start, placeIntent, position, and stop",
-    );
-  return adapter as BotAdapter;
+    throw new Error("Adapter must implement start, position, and stop");
+  const bot = adapter as BotAdapter;
+  if (bot.placeIntent !== undefined && typeof bot.placeIntent !== "function")
+    throw new Error("placeIntent must be a function");
+  if (!bot.placeIntent && typeof bot.quiesce !== "function")
+    throw new Error("Autonomous adapters require quiesce()");
+  return bot;
 }
 export interface Run {
   result: Result;
   history: Entry[];
   scenario: Scenario;
+  control?: Run;
 }
 export async function run(scenario: Scenario, botName: BotName): Promise<Run> {
+  return runOnce(scenario, botName, false);
+}
+async function runOnce(
+  scenario: Scenario,
+  botName: BotName,
+  isControl: boolean,
+): Promise<Run> {
   const exchange = new Exchange(scenario);
   const options = {
     timeoutMs: scenario.timeout_ms,
@@ -67,16 +83,54 @@ export async function run(scenario: Scenario, botName: BotName): Promise<Run> {
       await exchange.stop();
     }
   };
+  // Autonomous bots trade on their own schedule, so their holdings are watched
+  // throughout the run, not only after settlement.
+  let watching = false;
+  const runStart = performance.now();
+  const sample = async () =>
+    finalSchema.parse({
+      bot: await bot.position(),
+      exchange: exchange.ledger.position(),
+      stale_ms: scenario.stale_ms,
+    });
   try {
+    const autonomous = !bot.placeIntent;
+    const control =
+      autonomous && !isControl
+        ? await runOnce({ ...scenario, faults: [] }, botName, true)
+        : undefined;
+    const controlCount = control ? executedOrders(control.history) : undefined;
+    exchange.history.add("workload_started", {
+      mode: autonomous ? "autonomous" : "intents",
+      is_control: isControl,
+    });
     await bot.start(await exchange.start());
+    watching = autonomous;
+    const watch = (async () => {
+      while (watching) {
+        try {
+          const snapshot = await sample();
+          if (watching)
+            exchange.history.add("position_watch", {
+              ...snapshot,
+              run_ms: Math.round(performance.now() - runStart),
+              matches: position([], snapshot).pass,
+            });
+        } catch {
+          // The bot may be busy; the next sample retries.
+        }
+        await sleep(250);
+      }
+    })();
 
     for (let i = 1; i <= scenario.workload.intents; i++) {
       const id = `i-${String(i).padStart(4, "0")}`;
-      exchange.beginIntent(i, id);
+      exchange.beginIntent(i, id, !autonomous);
       for (let tick = 0; tick < scenario.workload.ticks_per_intent; tick++) {
         exchange.tick();
-        await sleep(1);
+        await sleep(autonomous ? scenario.tick_ms : 1);
       }
+      if (!bot.placeIntent) continue;
       try {
         await bot.placeIntent({
           id,
@@ -97,13 +151,33 @@ export async function run(scenario: Scenario, botName: BotName): Promise<Run> {
         exchange.history.add("intent_error", { id, message });
       }
     }
+    if (autonomous) await bot.quiesce!();
+    watching = false;
+    await watch;
     exchange.endFaults();
-    // Wall time is used only for transport deadlines and the specified settlement window.
-    await sleep(scenario.settle_ms);
+    const settleStart = performance.now();
+    for (;;) {
+      const snapshot = await sample();
+      exchange.history.add("position_sample", {
+        ...snapshot,
+        elapsed_ms: Math.round(performance.now() - settleStart),
+        run_ms: Math.round(performance.now() - runStart),
+        matches: position([], snapshot).pass,
+      });
+      const remaining = scenario.settle_ms - (performance.now() - settleStart);
+      if (remaining <= 0) break;
+      await sleep(Math.min(50, remaining));
+    }
     const final = {
       bot: await bot.position(),
       exchange: exchange.ledger.position(),
       stale_ms: scenario.stale_ms,
+      ...(autonomous
+        ? {
+            control_executions:
+              controlCount ?? executedOrders(exchange.history.entries),
+          }
+        : {}),
     };
     exchange.history.add("final_state", final);
     const verdicts = check(exchange.history.entries, final).filter((v) =>
@@ -121,14 +195,21 @@ export async function run(scenario: Scenario, botName: BotName): Promise<Run> {
     };
     // Stop transport before snapshotting, so late callbacks cannot mutate saved history.
     await close();
-    return { result, history: [...exchange.history.entries], scenario };
+    return {
+      result,
+      history: [...exchange.history.entries],
+      scenario,
+      ...(control ? { control } : {}),
+    };
   } finally {
+    watching = false;
     await close();
   }
 }
 export async function saveRun(output: string, run: Run): Promise<void> {
   await mkdir(dirname(output), { recursive: true });
   await mkdir(output);
+  if (run.control) await saveRun(join(output, "control"), run.control);
   await writeFile(
     join(output, "scenario.json"),
     JSON.stringify(run.scenario, null, 2) + "\n",

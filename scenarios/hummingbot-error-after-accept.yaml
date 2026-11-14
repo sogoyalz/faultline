@@ -1,0 +1,10 @@
+# Hummingbot: the first order request gets error_after_accept.
+name: hummingbot-error-after-accept
+workload:
+  intents: 20
+  ticks_per_intent: 5
+tick_ms: 200
+settle_ms: 3000
+timeout_ms: 1000
+faults:
+  - { type: error_after_accept, every: 1, limit: 1 }

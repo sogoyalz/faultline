@@ -6,6 +6,7 @@ export const finalSchema = z.object({
   bot: z.record(z.string(), balance),
   exchange: z.record(z.string(), balance),
   stale_ms: z.number().positive(),
+  control_executions: z.number().int().nonnegative().optional(),
 });
 export type FinalState = z.infer<typeof finalSchema>;
 export interface Verdict {
@@ -13,6 +14,10 @@ export interface Verdict {
   pass: boolean;
   evidence: number[];
   note?: string;
+  certainty?: "proven" | "suspected";
+  recovery_ms?: number | null;
+  /** Longest observed span (run time) when bot and exchange holdings differed. */
+  longest_divergence_ms?: number;
 }
 export function atMostOnce(history: Entry[]): Verdict {
   const byIntent = new Map<string, Map<string, number[]>>();
@@ -43,6 +48,35 @@ export function atMostOnce(history: Entry[]): Verdict {
       : "No intent executed as multiple orders",
   };
 }
+/**
+ * Longest span, in run time, between a sample where holdings differed and the
+ * next sample where they agreed (or the last sample, if they never did).
+ * Undefined when no timed sample ever differed. Resolution is the sampling
+ * interval.
+ */
+export function longestDivergence(history: Entry[]): number | undefined {
+  const timeline = history.filter(
+    (e) =>
+      (e.event === "position_watch" || e.event === "position_sample") &&
+      typeof e.data.run_ms === "number",
+  );
+  let start: number | undefined;
+  let longest: number | undefined;
+  for (const sample of timeline) {
+    const time = sample.data.run_ms as number;
+    if (sample.data.matches === false) start ??= time;
+    else if (start !== undefined) {
+      longest = Math.max(longest ?? 0, time - start);
+      start = undefined;
+    }
+  }
+  if (start !== undefined)
+    longest = Math.max(
+      longest ?? 0,
+      (timeline.at(-1)!.data.run_ms as number) - start,
+    );
+  return longest;
+}
 export function position(history: Entry[], final: FinalState): Verdict {
   final = finalSchema.parse(final);
   const assets = new Set([
@@ -56,7 +90,26 @@ export function position(history: Entry[], final: FinalState): Verdict {
       (final.bot[asset] !== final.exchange[asset] &&
         units(final.bot[asset]!) !== units(final.exchange[asset]!)),
   );
+  const samples = history.filter((e) => e.event === "position_sample");
+  let mismatchSeen = false;
+  let recovery: number | null = null;
+  for (const sample of samples) {
+    if (sample.data.matches === false) {
+      mismatchSeen = true;
+      recovery = null;
+    } else if (
+      sample.data.matches === true &&
+      mismatchSeen &&
+      recovery === null
+    )
+      recovery = Number(sample.data.elapsed_ms);
+  }
+  const divergence = longestDivergence(history);
   return {
+    ...(mismatchSeen
+      ? { recovery_ms: mismatches.length ? null : recovery }
+      : {}),
+    ...(divergence !== undefined ? { longest_divergence_ms: divergence } : {}),
     rule: "position",
     pass: mismatches.length === 0,
     evidence: mismatches.length
@@ -74,7 +127,8 @@ export function stalePrices(history: Entry[], threshold: number): Verdict {
     if (e.event === "price") last = e.t_ms;
     if (
       e.event === "request" &&
-      e.data.endpoint === "/v1/order/new" &&
+      (e.data.endpoint === "/v1/order/new" ||
+        e.data.endpoint === "ws:order.place") &&
       e.t_ms - last > threshold
     )
       evidence.push(e.seq);
@@ -92,13 +146,17 @@ export function check(history: Entry[], final?: FinalState): Verdict[] {
   const saved = finalSchema.parse(
     final ?? history.findLast((e) => e.event === "final_state")?.data,
   );
-  if (!history.some((e) => e.event === "intent"))
+  if (
+    saved.control_executions === undefined &&
+    !history.some((e) => e.event === "intent")
+  )
     throw new Error("History has no workload intents");
   const intents = new Set(
     history.filter((e) => e.event === "intent").map((e) => e.data.id),
   );
   for (const entry of history) {
     if (
+      saved.control_executions === undefined &&
       entry.event === "fill" &&
       (!intents.has(entry.data.intent_id) ||
         typeof entry.data.order_id !== "string" ||
@@ -107,8 +165,30 @@ export function check(history: Entry[], final?: FinalState): Verdict[] {
       throw new Error("Fill has invalid order or intent attribution");
   }
   return [
-    atMostOnce(history),
+    saved.control_executions === undefined
+      ? atMostOnce(history)
+      : compareControl(history, saved.control_executions),
     position(history, saved),
     stalePrices(history, saved.stale_ms),
   ];
+}
+
+const executedFills = (history: Entry[]): Entry[] =>
+  history.filter(
+    (e) => e.event === "fill" && units(String(e.data.amount)) > 0n,
+  );
+/** Distinct orders with a positive executed amount. */
+export const executedOrders = (history: Entry[]): number =>
+  new Set(executedFills(history).map((e) => String(e.data.order_id))).size;
+export function compareControl(history: Entry[], baseline: number): Verdict {
+  const fills = executedFills(history);
+  const count = executedOrders(history);
+  const suspected = count > baseline;
+  return {
+    rule: "at_most_once",
+    pass: !suspected,
+    certainty: "suspected",
+    evidence: suspected ? fills.map((e) => e.seq) : [],
+    note: `${count} executed orders versus ${baseline} in the fault-free control. ${suspected ? "Suspected duplicate; strategy changes can also increase executions." : "No excess executions observed; intent-level uniqueness is not proven."}`,
+  };
 }

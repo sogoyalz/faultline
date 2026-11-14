@@ -1,0 +1,20 @@
+# Market data freezes for 80 seconds while Freqtrade keeps cycling trades.
+# Run with FAULTLINE_FREQTRADE_STRATEGY=FaultlineCycle. Freqtrade locks a pair
+# until the next one-minute candle after each exit, so it enters about once a
+# minute; the freeze spans at least one minute boundary.
+# Trade counts depend on timing, so the control comparison is not checked.
+name: freqtrade-frozen-prices
+market:
+  price_step: "1.00"
+workload:
+  intents: 75
+  ticks_per_intent: 10
+tick_ms: 200
+stale_ms: 3000
+settle_ms: 5000
+timeout_ms: 1000
+check: [position, stale_prices]
+faults:
+  - type: frozen_prices
+    after_intent: 15
+    for_ticks: 400

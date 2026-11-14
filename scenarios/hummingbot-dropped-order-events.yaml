@@ -1,0 +1,15 @@
+# Order events are silently dropped for 10 seconds while Hummingbot's order
+# fills. The long settlement window measures how long Hummingbot takes to
+# notice the fill by polling. Run with FAULTLINE_HUMMINGBOT_DELAY=2 so the order lands inside the window.
+name: hummingbot-dropped-order-events
+workload:
+  intents: 30
+  ticks_per_intent: 5
+tick_ms: 200
+settle_ms: 90000
+timeout_ms: 1000
+check: [position, stale_prices]
+faults:
+  - type: dropped_order_events
+    after_intent: 1
+    for_ticks: 50

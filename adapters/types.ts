@@ -11,7 +11,9 @@ export interface Intent {
 }
 export interface BotAdapter {
   start(env: BotEnvironment): Promise<void>;
-  placeIntent(intent: Intent): Promise<void>;
+  placeIntent?(intent: Intent): Promise<void>;
+  /** Autonomous adapters stop new submissions and drain outstanding work here. */
+  quiesce?(): Promise<void>;
   position(): Promise<Record<string, string>>;
   stop(): Promise<void>;
 }
