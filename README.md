@@ -175,7 +175,23 @@ placement and cancellation, were checked against the Gemini sandbox; see
 `test/fixtures/gemini-sandbox/README.md` for what was and was not established. See [design and limits](docs/design.md) for the matching model,
 time model, adapter assumptions, and remaining integration work.
 
-MIT licensed.
+## Ownership and lawful use
+
+Copyright © 2026 Sourav Goyal. Sourav Goyal retains copyright in the original
+Faultline code. The software is made available under the [MIT License](LICENSE);
+users must preserve its copyright and permission notices in copies or substantial
+portions of the software.
+
+Faultline is intended for lawful, authorized testing. Its availability does not
+authorize fraud, unauthorized access, market manipulation, or other unlawful
+activity. Suspected unlawful use or infringement of the copyright holder’s rights
+may be reported to the relevant platform or authorities, and legal remedies may
+be pursued where applicable.
+
+This notice does not add restrictions to or replace the MIT License. Uses covered
+by that license do not require separate permission; uses outside the permissions
+granted by the license or applicable law require prior written authorization from
+Sourav Goyal.
 
 ## Security boundaries
 
