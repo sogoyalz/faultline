@@ -43,7 +43,11 @@ npm start -- list-faults
 `run` also accepts `--seed N`, `--out DIR`, and `--bot ./adapter.mjs`. Repeated runs
 use `run-1`, `run-2`, etc. inside the output directory. `replay` saves a fresh run
 and compares its verdicts with the original. `check` reads the self-contained
-history without starting a bot. `shrink` preserves a majority-reproducing failed
+history without starting a bot. For saved runs using an external adapter, `replay` and `shrink` require an explicit
+`--bot ./trusted-adapter.mjs`; saved metadata cannot select executable code on its own.
+JUnit output must also be a new file.
+
+`shrink` preserves a majority-reproducing failed
 rule while removing unnecessary faults and writes `minimal-scenario.json` plus
 its validation runs.
 
@@ -172,3 +176,13 @@ placement and cancellation, were checked against the Gemini sandbox; see
 time model, adapter assumptions, and remaining integration work.
 
 MIT licensed.
+
+## Security boundaries
+
+Use only trusted adapter modules: they execute with your account’s file and network
+permissions. Saved histories are diagnostic evidence, not signed or tamper-proof
+records. The simulator uses public fake credentials and is intended for a trusted
+local environment; do not expose its port to the internet or supply real trading
+credentials. Long runs retain histories and orders in memory, so resource usage
+grows with workload size. See [security review](docs/security-review.md) for
+verified checks and remaining limitations.

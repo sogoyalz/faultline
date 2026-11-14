@@ -77,6 +77,7 @@ program
       scenarioSchema.parse(scenario);
       const directory = options.out ?? output();
       await requireNewOutput(directory);
+      if (options.junit) await requireNewOutput(options.junit);
       const runs = await repeated(scenario, options.bot, options.repeat);
       for (const [i, run] of runs.entries()) {
         const destination =
@@ -88,7 +89,9 @@ program
       }
       if (options.junit) {
         await mkdir(dirname(options.junit), { recursive: true });
-        await writeFile(options.junit, junit(runs.map((r) => r.result)));
+        await writeFile(options.junit, junit(runs.map((r) => r.result)), {
+          flag: "wx",
+        });
       }
       process.exitCode = runs.some((r) =>
         r.result.verdicts.some((v) => !v.pass),
@@ -108,35 +111,42 @@ program
 program
   .command("replay")
   .argument("<run-directory>")
+  .option("--bot <name>", "Explicitly select a trusted adapter", bot)
   .option("--out <directory>")
-  .action(async (directory: string, options: { out?: string }) => {
-    const destination = options.out ?? output();
-    await requireNewOutput(destination);
-    const saved = await loadRun(directory);
-    const [run] = await repeated(saved.scenario, saved.bot, 1);
-    if (!run) throw new Error("No replay");
-    const old = JSON.parse(
-      await readFile(join(directory, "result.json"), "utf8"),
-    ) as { verdicts: { rule: string; pass: boolean }[] };
-    const comparison = run.result.verdicts.map((v) => ({
-      rule: v.rule,
-      previous: old.verdicts.find((p) => p.rule === v.rule)?.pass,
-      current: v.pass,
-    }));
-    await saveRun(destination, run);
-    console.log(JSON.stringify({ output: destination, comparison }, null, 2));
-    process.exitCode = run.result.verdicts.some((v) => !v.pass) ? 1 : 0;
-  });
+  .action(
+    async (directory: string, options: { out?: string; bot?: BotName }) => {
+      const destination = options.out ?? output();
+      await requireNewOutput(destination);
+      const saved = await loadRun(directory, options.bot);
+      const [run] = await repeated(saved.scenario, saved.bot, 1);
+      if (!run) throw new Error("No replay");
+      const old = JSON.parse(
+        await readFile(join(directory, "result.json"), "utf8"),
+      ) as { verdicts: { rule: string; pass: boolean }[] };
+      const comparison = run.result.verdicts.map((v) => ({
+        rule: v.rule,
+        previous: old.verdicts.find((p) => p.rule === v.rule)?.pass,
+        current: v.pass,
+      }));
+      await saveRun(destination, run);
+      console.log(JSON.stringify({ output: destination, comparison }, null, 2));
+      process.exitCode = run.result.verdicts.some((v) => !v.pass) ? 1 : 0;
+    },
+  );
 program
   .command("shrink")
   .argument("<run-directory>")
+  .option("--bot <name>", "Explicitly select a trusted adapter", bot)
   .option("--repeat <n>", "Reruns per candidate", repeats, 3)
   .option("--out <directory>")
   .action(
-    async (directory: string, options: { repeat: number; out?: string }) => {
+    async (
+      directory: string,
+      options: { repeat: number; out?: string; bot?: BotName },
+    ) => {
       const destination = options.out ?? output();
       await requireNewOutput(destination);
-      const saved = await loadRun(directory);
+      const saved = await loadRun(directory, options.bot);
       const reduced = await shrink(saved.scenario, saved.bot, options.repeat);
       for (const [i, run] of reduced.runs.entries())
         await saveRun(join(destination, `run-${i + 1}`), run);

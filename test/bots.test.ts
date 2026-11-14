@@ -257,6 +257,9 @@ it("rejects real Gemini hosts and unsafe protocols", () => {
     "https://api.gemini.com",
     "https://api.sandbox.gemini.com",
     "http://GEMINI.COM",
+    "https://api.gemini%2ecom",
+    "https://%61pi.gemini.com",
+    "https://api.gemini.com.",
     "file:///tmp/exchange",
   ])
     expect(() => safeUrl(url, ["http:", "https:"])).toThrow();

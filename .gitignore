@@ -7,3 +7,7 @@ coverage/
 runs/
 *.tsbuildinfo
 __pycache__/
+
+.freqtrade/
+.hummingbot/
+.venv/

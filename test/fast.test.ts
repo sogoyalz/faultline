@@ -277,3 +277,31 @@ it("accepts fractional and numeric REST nonces and lists all symbol details", as
   ).json();
   expect(all).toEqual([expect.objectContaining({ symbol: "BTCUSD" })]);
 });
+
+it("preserves opaque client strings resembling internal numeric encodings", async () => {
+  const { base } = await setup();
+  const feed = await connect(base + "/", login());
+  await feed.request("subscribe", ["orders@account"]);
+  feed.socket.send(
+    JSON.stringify({
+      id: "__raw:123",
+      method: "order.place",
+      params: {
+        symbol: "BTCUSD",
+        side: "BUY",
+        type: "LIMIT",
+        price: "60000",
+        quantity: "0.001",
+        clientOrderId: "__raw:456",
+      },
+    }),
+  );
+  await feed.until((m) => m.some((x) => x.id === "__raw:123"));
+  expect(updates(feed.messages).map((m) => m.c)).toEqual([
+    "__raw:456",
+    "__raw:456",
+  ]);
+  expect(feed.raw.find((r) => r.includes('"transactTime"'))).toMatch(
+    /"transactTime":\d{19}/,
+  );
+});

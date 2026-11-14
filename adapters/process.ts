@@ -21,6 +21,7 @@ export class ManagedProcess {
   readonly child: ChildProcess;
   private exited: Promise<void>;
   private tail = "";
+  private finished = false;
   constructor(command: string, args: string[], cwd: string) {
     this.child = spawn(command, args, {
       cwd,
@@ -32,8 +33,12 @@ export class ManagedProcess {
     this.child.stdout?.on("data", collect);
     this.child.stderr?.on("data", collect);
     this.exited = new Promise<void>((resolve) => {
-      this.child.once("exit", () => resolve());
+      this.child.once("exit", () => {
+        this.finished = true;
+        resolve();
+      });
       this.child.once("error", (error) => {
+        this.finished = true;
         this.tail += `\n${error.message}`;
         resolve();
       });
@@ -43,7 +48,11 @@ export class ManagedProcess {
     return this.tail;
   }
   alive(): boolean {
-    return this.child.exitCode === null && this.child.signalCode === null;
+    return (
+      !this.finished &&
+      this.child.exitCode === null &&
+      this.child.signalCode === null
+    );
   }
   /** Sends SIGTERM, then SIGKILL if the process has not exited in time. */
   async stop(graceMs = 15_000): Promise<void> {

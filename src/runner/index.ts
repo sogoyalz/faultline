@@ -239,6 +239,7 @@ export async function saveRun(output: string, run: Run): Promise<void> {
 }
 export async function loadRun(
   directory: string,
+  trustedBot?: BotName,
 ): Promise<{ scenario: Scenario; bot: BotName }> {
   const scenario = scenarioSchema.parse(
     JSON.parse(await readFile(join(directory, "scenario.json"), "utf8")),
@@ -253,7 +254,11 @@ export async function loadRun(
     typeof result.bot !== "string"
   )
     throw new Error("Saved run has no supported bot");
-  return { scenario, bot: result.bot as BotName };
+  if (!trustedBot && result.bot !== "careful" && result.bot !== "naive")
+    throw new Error(
+      "Saved run uses an external adapter. Select a trusted module explicitly with --bot.",
+    );
+  return { scenario, bot: trustedBot ?? result.bot };
 }
 export async function repeated(
   scenario: Scenario,

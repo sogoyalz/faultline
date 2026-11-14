@@ -144,15 +144,21 @@ export class FastApi {
     // Nanosecond timestamps exceed double precision, so they are written as
     // exact integers rather than through a JavaScript number.
     socket.send(
-      JSON.stringify(message).replace(/"__raw:(\d+)"/g, (_, digits) => digits),
+      JSON.stringify(message, (_key, value: unknown) =>
+        typeof value === "bigint"
+          ? (JSON as JSON & { rawJSON(text: string): unknown }).rawJSON(
+              value.toString(),
+            )
+          : value,
+      ),
     );
   }
-  private nanos(): string {
-    return `__raw:${this.host.wallTime()}000000`;
+  private nanos(): bigint {
+    return BigInt(this.host.wallTime()) * 1_000_000n;
   }
   /** An integer written as exact JSON digits, as Gemini sends order IDs. */
-  private integer(digits: string): string {
-    return `__raw:${digits}`;
+  private integer(digits: string): bigint {
+    return BigInt(digits);
   }
   private handle(
     socket: WebSocket,
@@ -265,7 +271,15 @@ export class FastApi {
     const respond = (message: Record<string, unknown>) => {
       this.host.history.add(
         "reply",
-        { endpoint: "ws:order.place", request_seq: incoming.seq, ...message },
+        {
+          endpoint: "ws:order.place",
+          request_seq: incoming.seq,
+          ...JSON.parse(
+            JSON.stringify(message, (_key, value: unknown) =>
+              typeof value === "bigint" ? value.toString() : value,
+            ),
+          ),
+        },
         "out",
       );
       this.send(socket, { id, ...message });

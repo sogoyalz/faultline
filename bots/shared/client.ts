@@ -27,7 +27,7 @@ export function safeUrl(raw: string, protocols: string[]): URL {
     !protocols.includes(url.protocol) ||
     url.username ||
     url.password ||
-    raw.toLowerCase().includes("gemini.com")
+    url.hostname.toLowerCase().includes("gemini.com")
   ) {
     throw new Error(
       "Sample bots require a test exchange URL (Gemini hosts are forbidden)",

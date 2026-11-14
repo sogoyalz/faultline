@@ -123,3 +123,44 @@ it("rejects an existing output directory before executing an adapter", async () 
   expect(result.stderr).toContain("Output already exists");
   expect(result.stderr).not.toContain("Adapter must not run");
 });
+
+it("refuses to execute adapter paths embedded in saved runs", async () => {
+  const directory = await temp();
+  const adapter = join(directory, "untrusted.mjs");
+  await writeFile(adapter, 'throw new Error("Untrusted module executed");');
+  await writeFile(
+    join(directory, "scenario.json"),
+    JSON.stringify({ name: "untrusted" }),
+  );
+  await writeFile(
+    join(directory, "result.json"),
+    JSON.stringify({ bot: adapter }),
+  );
+  for (const command of ["replay", "shrink"]) {
+    const result = await cli([command, directory]);
+    expect(result.code).toBe(3);
+    expect(result.stderr).toContain("Select a trusted module explicitly");
+    expect(result.stderr).not.toContain("Untrusted module executed");
+  }
+});
+
+it("preserves existing JUnit files before starting a bot", async () => {
+  const directory = await temp();
+  const xml = join(directory, "junit.xml");
+  const adapter = join(directory, "untrusted.mjs");
+  await writeFile(xml, "existing evidence");
+  await writeFile(adapter, 'throw new Error("Adapter must not run");');
+  const result = await cli([
+    "run",
+    "scenarios/healthy.yaml",
+    "--bot",
+    adapter,
+    "--out",
+    join(directory, "run"),
+    "--junit",
+    xml,
+  ]);
+  expect(result.code).toBe(2);
+  expect(result.stderr).not.toContain("Adapter must not run");
+  expect(await readFile(xml, "utf8")).toBe("existing evidence");
+});

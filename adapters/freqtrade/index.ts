@@ -195,7 +195,16 @@ export class FreqtradeAdapter implements BotAdapter {
     const { trades: closed } = closedSchema.parse(
       await this.request("/trades?limit=500"),
     );
-    const trades = [...open, ...closed];
+    if (closed.length >= 500)
+      throw new Error(
+        "Freqtrade trade history reached the 500-record limit; position cannot be verified completely",
+      );
+    // A trade can close between the two API calls. Count its latest record once.
+    const trades = [
+      ...new Map(
+        [...open, ...closed].map((trade) => [trade.trade_id, trade]),
+      ).values(),
+    ];
     let btc = this.initial.btc;
     let usd = this.initial.usd;
     for (const trade of trades)
