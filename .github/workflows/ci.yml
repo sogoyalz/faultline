@@ -19,7 +19,15 @@ jobs:
       - run: npm run format:check
       - run: npm test
       - run: npm run build
+      - name: Test packaged distribution
+        run: |
+          npm pack --pack-destination "$RUNNER_TEMP"
+          mkdir "$RUNNER_TEMP/package-smoke"
+          cd "$RUNNER_TEMP/package-smoke"
+          npm install --ignore-scripts "$RUNNER_TEMP"/faultline-*.tgz
+          node node_modules/faultline/dist/src/cli.js --version
+          node node_modules/faultline/dist/src/cli.js run node_modules/faultline/scenarios/multi-market.yaml --bot careful
       - name: Build container
         run: docker build -t faultline:test .
       - name: Smoke test container
-        run: docker run --rm faultline:test run scenarios/healthy.yaml --bot careful
+        run: docker run --rm faultline:test run scenarios/multi-market.yaml --bot careful

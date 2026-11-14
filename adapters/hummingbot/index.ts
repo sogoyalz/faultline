@@ -48,6 +48,13 @@ export class HummingbotAdapter implements BotAdapter {
   private initial: Record<"btc" | "usd", bigint> = { btc: 0n, usd: 0n };
   async start(env: BotEnvironment): Promise<void> {
     if (this.process) throw new Error("Hummingbot adapter already started");
+    if (
+      env.symbols &&
+      (env.symbols.length !== 1 || env.symbols[0] !== "btcusd")
+    )
+      throw new Error(
+        "The bundled hummingbot probe supports only BTC/USD; use a BTC/USD scenario or a custom adapter",
+      );
     const balances = z
       .array(z.object({ currency: z.string(), amount: z.string() }))
       .parse(await new GeminiClient(env, 5000).post("/v1/balances"));

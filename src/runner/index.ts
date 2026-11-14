@@ -14,7 +14,7 @@ import {
   position,
   finalSchema,
 } from "../checkers/index.js";
-import { scenarioSchema, type Scenario } from "../scenario.js";
+import { intentSymbol, scenarioSchema, type Scenario } from "../scenario.js";
 import { html, type Result } from "../report/index.js";
 import type { Entry } from "../history/index.js";
 export type BotName = string;
@@ -136,6 +136,7 @@ async function runOnce(
           id,
           side: scenario.workload.side,
           amount: scenario.workload.amount,
+          symbol: intentSymbol(scenario, i),
         });
         exchange.history.add("intent_completed", { id });
       } catch (error) {

@@ -65,11 +65,13 @@ before the REST reply, and still arrive when that reply is lost.
 The book quotes a single price: bid and ask are equal, with depth equal to the
 configured liquidity (limited by counterparty funds). Candles before the
 exchange started are synthetic, flat at the starting price with zero volume.
-Each tick prints a synthetic 0.001 BTC market trade.
+Each tick prints a synthetic 0.001 base-asset trade in every unfrozen market.
 
-The exchange uses one account and BTC/USD. Both assets use eight decimal places
-internally. Prices must be multiples of one USD cent; minimum order size is
-0.00001 BTC. Balances are conserved with a synthetic counterparty, and resting
+The exchange uses one shared account across BTC/USD, ETH/USD, SOL/USD, and
+ETH/BTC, with a separate book and price stream per market. Every asset uses eight
+decimal places internally. Market-specific minimum sizes and precision come from
+the recorded sandbox metadata (see the README table). Balances are conserved
+with a synthetic counterparty, and resting
 orders reserve funds. Orders match against a single synthetic quote, with
 per-order liquidity replenished on each tick. Marketable resting orders are
 processed in price/arrival order. IOC orders cancel any unfilled remainder.

@@ -305,3 +305,54 @@ it("preserves opaque client strings resembling internal numeric encodings", asyn
     /"transactTime":\d{19}/,
   );
 });
+
+it("routes multiple public streams and ETH/BTC orders independently", async () => {
+  const exchange = new Exchange(
+    scenarioSchema.parse({
+      name: "multi-stream",
+      markets: [{ symbol: "ethusd" }, { symbol: "ethbtc" }],
+    }),
+  );
+  exchanges.push(exchange);
+  const env = await exchange.start();
+  const feed = await connect(
+    env.restUrl.replace("http", "ws") + "/?snapshot=-1",
+    login(),
+  );
+  await feed.request("subscribe", [
+    "ethusd@depth",
+    "ethbtc@depth",
+    "orders@account",
+  ]);
+  await feed.until((m) => m.filter((x) => x.e === "depthUpdate").length === 2);
+  expect(
+    feed.messages.filter((x) => x.e === "depthUpdate").map((x) => [x.s, x.b]),
+  ).toEqual([
+    ["ethusd", [["3000.00000000", "1.00000000"]]],
+    ["ethbtc", [["0.05000000", "1.00000000"]]],
+  ]);
+  exchange.tick();
+  await feed.until((m) => m.filter((x) => x.e === "depthUpdate").length === 4);
+  expect(
+    feed.messages.filter((x) => x.e === "depthUpdate").map((x) => x.u),
+  ).toEqual([0, 0, 1, 1]);
+  const placed = await feed.request("order.place", {
+    symbol: "ETHBTC",
+    side: "BUY",
+    type: "LIMIT",
+    quantity: "0.001",
+    price: "0.050000",
+    timeInForce: "IOC",
+    clientOrderId: "cross",
+  });
+  expect(placed.status).toBe(200);
+  await feed.until((m) =>
+    m.some((x) => x.e === "orderUpdate" && x.X === "FILLED"),
+  );
+  expect(updates(feed.messages).every((x) => x.s === "ethbtc")).toBe(true);
+  expect(exchange.ledger.position()).toMatchObject({
+    eth: "10.00100000",
+    btc: "0.99995000",
+    usd: "1000000.00000000",
+  });
+});

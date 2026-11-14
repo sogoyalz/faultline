@@ -1,0 +1,20 @@
+name: multi-market
+seed: 42
+markets:
+  - symbol: btcusd
+    start_price: "60000.00"
+  - symbol: ethusd
+    start_price: "3000.00"
+  - symbol: solusd
+    start_price: "150.000"
+  - symbol: ethbtc
+    start_price: "0.050000"
+workload:
+  intents: 16
+  amount: "0.001"
+faults:
+  - type: lost_ack
+    every: 3
+    limit: 4
+settle_ms: 250
+check: [at_most_once, position, stale_prices]

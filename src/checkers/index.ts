@@ -120,18 +120,37 @@ export function position(history: Entry[], final: FinalState): Verdict {
       : "Positions agree after settlement",
   };
 }
+/** Lowercase market of an order request, from REST or WebSocket fields. */
+function orderSymbol(entry: Entry): string | undefined {
+  const payload = entry.data.payload;
+  if (!payload || typeof payload !== "object") return undefined;
+  const symbol = (payload as Record<string, unknown>).symbol;
+  return typeof symbol === "string" ? symbol.toLowerCase() : undefined;
+}
+/**
+ * An order fails when no price of its market was delivered within `threshold`
+ * logical milliseconds. Price entries without a symbol (older histories) count
+ * for every market.
+ */
 export function stalePrices(history: Entry[], threshold: number): Verdict {
-  let last = -Infinity;
+  let anyMarket = -Infinity;
+  const latest = new Map<string, number>();
   const evidence: number[] = [];
   for (const e of history) {
-    if (e.event === "price") last = e.t_ms;
+    if (e.event === "price") {
+      if (typeof e.data.symbol === "string") latest.set(e.data.symbol, e.t_ms);
+      else anyMarket = e.t_ms;
+    }
     if (
       e.event === "request" &&
       (e.data.endpoint === "/v1/order/new" ||
-        e.data.endpoint === "ws:order.place") &&
-      e.t_ms - last > threshold
-    )
-      evidence.push(e.seq);
+        e.data.endpoint === "ws:order.place")
+    ) {
+      const symbol = orderSymbol(e);
+      const market = symbol === undefined ? undefined : latest.get(symbol);
+      const fresh = Math.max(anyMarket, market ?? -Infinity);
+      if (e.t_ms - fresh > threshold) evidence.push(e.seq);
+    }
   }
   return {
     rule: "stale_prices",

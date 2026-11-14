@@ -48,8 +48,8 @@ describe("integer ledger and minimal book", () => {
         (trades) => {
           const ledger = new Ledger();
           const totals = {
-            btc: ledger.balances.btc + ledger.counterparty.btc,
-            usd: ledger.balances.usd + ledger.counterparty.usd,
+            btc: ledger.balances.btc! + ledger.counterparty.btc!,
+            usd: ledger.balances.usd! + ledger.counterparty.usd!,
           };
           for (const trade of trades) {
             try {
@@ -63,9 +63,9 @@ describe("integer ledger and minimal book", () => {
             }
             for (const asset of ["btc", "usd"] as const) {
               expect(ledger.balances[asset]).toBeGreaterThanOrEqual(0n);
-              expect(ledger.balances[asset] + ledger.counterparty[asset]).toBe(
-                totals[asset],
-              );
+              expect(
+                ledger.balances[asset]! + ledger.counterparty[asset]!,
+              ).toBe(totals[asset]);
             }
           }
         },

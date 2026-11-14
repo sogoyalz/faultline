@@ -103,6 +103,54 @@ Defaults include a 30-second settlement window, a 10-second stale-price threshol
 checked-in examples use shorter settlement windows. Increase `ticks_per_intent`
 to exercise price outages beyond the freshness threshold.
 
+### Multiple markets
+
+Use `markets` to simulate several pairs sharing one account. Existing `market`
+scenarios remain supported; do not specify both keys.
+
+```yaml
+name: multiple-pairs
+markets:
+  - symbol: btcusd
+  - symbol: ethusd
+  - symbol: solusd
+  - symbol: ethbtc
+balances:
+  btc: "1"
+  usd: "1000000"
+  eth: "10"
+  sol: "100"
+workload:
+  intents: 16
+  amount: "0.001"
+settle_ms: 250
+```
+
+Intents rotate through the listed markets. Set `workload.symbols` to select a
+subset or a different order. Each market accepts `start_price`, `price_step`, and
+`liquidity`; omitted prices use catalog defaults. Prices and order amounts must
+respect each market's precision and minimum size.
+
+| Pair    | Minimum amount | Amount decimals | Price decimals |
+| ------- | -------------- | --------------- | -------------- |
+| BTC/USD | 0.00001 BTC    | 8               | 2              |
+| ETH/USD | 0.001 ETH      | 6               | 2              |
+| SOL/USD | 0.001 SOL      | 6               | 3              |
+| ETH/BTC | 0.001 ETH      | 6               | 6              |
+
+A `frozen_prices` fault can include `symbol: ethusd` to stop only that market's
+feeds. Other markets stay fresh and tradable. Omitting `symbol` freezes all
+markets. Run the examples with fresh automatic output directories:
+
+```sh
+npm start -- run scenarios/multi-market.yaml --bot careful
+npm start -- run scenarios/market-outage.yaml --bot careful
+```
+
+The first should pass with no intent errors. The second should pass while
+reporting rejected stale-market intents. With `--bot naive`, these examples
+expose duplicate trades and stale-price trading respectively.
+
 ## Sample bots and adapters
 
 The naive bot deliberately retries uncertain submissions with new client IDs and
@@ -118,6 +166,9 @@ fresh fault-free control run; excess executions are reported as suspected
 duplicates. See [design and adapter details](docs/design.md) for requirements and limits.
 
 ### Freqtrade and Hummingbot
+
+The bundled probes support BTC/USD only and reject other market configurations
+before launching. Custom adapters can use every symbol in `BotEnvironment.symbols`.
 
 `adapters/freqtrade` runs an unmodified [Freqtrade](https://www.freqtrade.io/)
 process in live mode against the simulated exchange. See
@@ -150,6 +201,9 @@ schedules, and 200 seeded careful-bot runs. `npm test` builds first and discover
 source tests only. Freqtrade and Hummingbot integration tests run only when
 `FAULTLINE_FREQTRADE` or `FAULTLINE_HUMMINGBOT_PYTHON` points to an installation.
 
+Version 0.2.0 can also be built as a distribution archive. See
+[release instructions](docs/releases.md) and the [changelog](CHANGELOG.md).
+
 ## Docker
 
 ```sh
@@ -167,8 +221,9 @@ docker run --rm -v "$PWD/runs:/results" faultline \
 
 ## Scope
 
-This is a working local checker with a deliberately simplified BTC/USD market.
-It is not a backtester or a production exchange emulator. Public BTC/USD metadata is checked against a recorded Gemini sandbox response.
+This is a local checker with deliberately simplified BTC/USD, ETH/USD, SOL/USD,
+and ETH/BTC markets. It is not a backtester or a production exchange emulator.
+Public market metadata is checked against recorded Gemini sandbox responses.
 CCXT and CCXT Pro interoperability is tested locally, and unmodified Freqtrade
 and Hummingbot's Gemini connector trade against the simulator. REST and websocket formats, including order
 placement and cancellation, were checked against the Gemini sandbox; see

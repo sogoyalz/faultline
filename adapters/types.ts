@@ -1,13 +1,19 @@
 export interface BotEnvironment {
   restUrl: string;
+  /** Version 1 market data URL of the first market. */
   wsUrl: string;
   apiKey: string;
   apiSecret: string;
+  /** Lowercase symbols of every simulated market; absent means `btcusd`. */
+  symbols?: string[];
 }
 export interface Intent {
   id: string;
   side: "buy" | "sell";
+  /** Base-asset amount, as a decimal string. */
   amount: string;
+  /** Lowercase market symbol; absent means `btcusd`. */
+  symbol?: string;
 }
 export interface BotAdapter {
   start(env: BotEnvironment): Promise<void>;

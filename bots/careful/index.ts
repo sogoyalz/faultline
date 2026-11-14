@@ -10,7 +10,11 @@ export class CarefulBot extends SampleBot {
     { signature: string; submitted: boolean; complete: boolean }
   >();
   protected async execute(intent: Intent): Promise<void> {
-    const signature = JSON.stringify([intent.side, intent.amount]);
+    const signature = JSON.stringify([
+      intent.symbol ?? "btcusd",
+      intent.side,
+      intent.amount,
+    ]);
     let state = this.intents.get(intent.id);
     if (state && state.signature !== signature)
       throw new Error("Intent ID reused with different fields");
@@ -20,10 +24,7 @@ export class CarefulBot extends SampleBot {
       this.intents.set(intent.id, state);
     }
     if (!state.submitted) {
-      if (
-        !this.connected ||
-        this.options.now() - this.lastPrice > this.options.staleMs
-      )
+      if (!this.fresh(intent.symbol ?? "btcusd"))
         throw new MarketUnavailableError(
           "Price stream is stale or disconnected",
         );
@@ -61,7 +62,11 @@ export class CarefulBot extends SampleBot {
     );
   }
   private accept(intent: Intent, order: Order): boolean {
-    if (order.client_order_id !== intent.id || order.side !== intent.side)
+    if (
+      order.client_order_id !== intent.id ||
+      order.side !== intent.side ||
+      order.symbol !== (intent.symbol ?? "btcusd")
+    )
       throw new Error("Order identity mismatch");
     this.record(order);
     return !order.is_live;

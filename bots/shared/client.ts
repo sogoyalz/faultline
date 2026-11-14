@@ -5,7 +5,7 @@ import type { BotEnvironment } from "../../adapters/types.js";
 export const orderSchema = z.object({
   order_id: z.union([z.string(), z.number()]).transform(String),
   client_order_id: z.string(),
-  symbol: z.literal("btcusd"),
+  symbol: z.string(),
   side: z.enum(["buy", "sell"]),
   executed_amount: z.string(),
   avg_execution_price: z.string(),

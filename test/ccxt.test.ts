@@ -11,13 +11,19 @@ afterEach(async () => {
   for (const client of clients.splice(0)) await client.close();
   for (const exchange of exchanges.splice(0)) await exchange.stop();
 });
-async function setup(faults: unknown[] = [], price_step = "0.00") {
+async function setup(
+  faults: unknown[] = [],
+  price_step = "0.00",
+  symbols?: string[],
+) {
   const exchange = new Exchange(
     scenarioSchema.parse({
       name: "ccxt-contract",
       faults,
       settle_ms: 0,
-      market: { price_step },
+      ...(symbols
+        ? { markets: symbols.map((symbol) => ({ symbol })) }
+        : { market: { price_step } }),
     }),
   );
   exchanges.push(exchange);
@@ -179,4 +185,37 @@ it("streams order book, trades, candles, and private orders through CCXT Pro", a
   } finally {
     clearInterval(ticks);
   }
+});
+
+it("loads and trades all markets through the independent REST client", async () => {
+  const { client } = await setup([], "0", [
+    "btcusd",
+    "ethusd",
+    "solusd",
+    "ethbtc",
+  ]);
+  for (const [symbol, price] of [
+    ["BTC/USD", 60000],
+    ["ETH/USD", 3000],
+    ["SOL/USD", 150],
+    ["ETH/BTC", 0.05],
+  ] as const) {
+    expect(client.market(symbol).spot).toBe(true);
+    const result = await client.createOrder(
+      symbol,
+      "limit",
+      "buy",
+      0.001,
+      price,
+      { timeInForce: "IOC" },
+    );
+    expect(result.symbol).toBe(symbol);
+    expect(result.filled).toBe(0.001);
+    const trades = await client.fetchMyTrades(symbol);
+    expect(trades).toHaveLength(1);
+    expect(trades[0]!.symbol).toBe(symbol);
+  }
+  const balances = await client.fetchBalance();
+  expect(balances.BTC?.total).toBe(1.00095);
+  expect(balances.ETH?.total).toBe(10.002);
 });

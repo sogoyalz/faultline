@@ -51,7 +51,11 @@ const output = () => join("runs", `${Date.now()}-${randomUUID().slice(0, 8)}`);
 const program = new Command()
   .name("faultline")
   .description("Correctness testing for trading bots")
-  .version("0.1.0")
+  .version(
+    JSON.parse(
+      await readFile(new URL("../../package.json", import.meta.url), "utf8"),
+    ).version,
+  )
   .exitOverride();
 program
   .command("run")

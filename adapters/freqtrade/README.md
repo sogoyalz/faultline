@@ -92,3 +92,6 @@ price. It has no check for a ticker that has stopped changing. Its holdings
 stayed correct; the stale-price check fails.
 
 These are results against the simulator, not against Gemini itself.
+
+The bundled probe supports BTC/USD only. It rejects multi-market and non-BTC/USD
+scenarios before launching; use a custom adapter to exercise those markets.

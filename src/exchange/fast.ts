@@ -3,7 +3,7 @@
  * the exchange root. One connection carries JSON requests of the form
  * {id, method, params} and stream messages:
  *
- * - Public streams: `btcusd@trade`, `btcusd@depth`.
+ * - Public streams: `<symbol>@trade`, `<symbol>@depth` for every market.
  * - Account streams: `orders@account`, `balances@account` (authenticated).
  * - Order entry: `order.place`, `order.cancel`, `order.cancel_all` (authenticated).
  *
@@ -25,21 +25,24 @@ import type {
   OrderEventType,
 } from "./book.js";
 import type { Ledger } from "./ledger.js";
+import type { Market } from "./market.js";
 import { parseExact } from "./json.js";
 
 /** What the WebSocket API needs from the exchange. */
 export interface FastHost {
   readonly history: History;
+  /** Any market's book; order lookups and cancels span all markets. */
   readonly book: Book;
   readonly ledger: Ledger;
+  readonly markets: readonly Market[];
   readonly currentIntent?: string;
   readonly apiKey: string;
   readonly apiSecret: string;
-  readonly quotedPrice: bigint;
-  readonly marketFrozen: boolean;
   readonly streamsDisconnected: boolean;
   wallTime(): number;
-  depth(): { bid: bigint; ask: bigint };
+  market(symbol: string): Market | undefined;
+  /** Routes an order to its market's book. */
+  placeOrder(payload: Record<string, unknown>): ExchangeOrder;
   /** Draws the next order-request fault, recording it against the request. */
   orderFault(requestSeq: number): Fault | undefined;
   later(ms: number, run: () => void): void;
@@ -49,8 +52,11 @@ interface Connection {
   snapshot: boolean;
   streams: Set<string>;
 }
-const SYMBOL = "btcusd";
-const PUBLIC_STREAMS = new Set([`${SYMBOL}@trade`, `${SYMBOL}@depth`]);
+interface DepthState {
+  depthId: number;
+  firstId: number;
+  level?: bigint;
+}
 const ACCOUNT_STREAMS = new Set(["orders@account", "balances@account"]);
 const ZERO = "0.00000000";
 const NOT_FOUND = "Invalid parameters - order not found or already filled";
@@ -77,9 +83,8 @@ export class FastApi {
   readonly server = new WebSocketServer({ noServer: true, maxPayload: 65536 });
   private connections = new Map<WebSocket, Connection>();
   private authenticated = new WeakSet<IncomingMessage>();
-  private depthId = 0;
-  private firstId = 0;
-  private level?: bigint;
+  /** Depth update IDs and last level, per market. */
+  private depthStates = new Map<string, DepthState>();
   constructor(private host: FastHost) {
     this.server.on("connection", (socket, req: IncomingMessage) =>
       this.accept(socket, req),
@@ -199,7 +204,7 @@ export class FastApi {
         if (!streams.success) return fail(400, -1013, "Invalid parameters");
         const names = streams.data.map((s) => s.toLowerCase());
         const unknown = names.find(
-          (s) => !PUBLIC_STREAMS.has(s) && !ACCOUNT_STREAMS.has(s),
+          (s) => !this.publicStream(s) && !ACCOUNT_STREAMS.has(s),
         );
         if (unknown) return fail(400, -1013, `Unsupported stream ${unknown}`);
         if (names.some((s) => ACCOUNT_STREAMS.has(s)) && needsAuth()) return;
@@ -209,15 +214,13 @@ export class FastApi {
         this.host.history.add("fast_subscription", { method, streams: names });
         // The sandbox acknowledges subscriptions without a result field.
         this.send(socket, { id, status: 200 });
-        if (
-          method === "subscribe" &&
-          connection.snapshot &&
-          names.includes(`${SYMBOL}@depth`) &&
-          !this.host.marketFrozen
-        ) {
-          this.send(socket, this.depthMessage(true));
-          this.notePrice();
-        }
+        if (method === "subscribe" && connection.snapshot)
+          for (const name of names) {
+            const market = this.publicStream(name);
+            if (!name.endsWith("@depth") || !market || market.frozen) continue;
+            this.send(socket, this.depthMessage(market, true));
+            this.notePrice(market);
+          }
         return;
       }
       case "order.place":
@@ -298,18 +301,15 @@ export class FastApi {
     else {
       const p = request.data;
       try {
-        placed = this.host.book.create(
-          {
-            ...(p.clientOrderId ? { client_order_id: p.clientOrderId } : {}),
-            symbol: p.symbol.toLowerCase(),
-            side: p.side.toLowerCase(),
-            amount: p.quantity,
-            price: p.price,
-            type: "exchange limit",
-            options: p.timeInForce === "IOC" ? ["immediate-or-cancel"] : [],
-          },
-          this.host.currentIntent,
-        );
+        placed = this.host.placeOrder({
+          ...(p.clientOrderId ? { client_order_id: p.clientOrderId } : {}),
+          symbol: p.symbol.toLowerCase(),
+          side: p.side.toLowerCase(),
+          amount: p.quantity,
+          price: p.price,
+          type: "exchange limit",
+          options: p.timeInForce === "IOC" ? ["immediate-or-cancel"] : [],
+        });
       } catch (error) {
         rejection = error instanceof Error ? error.message : "InvalidOrder";
       }
@@ -363,50 +363,75 @@ export class FastApi {
     }
     respond({ status: 200, result });
   }
-  private depthMessage(snapshot: boolean): Record<string, unknown> {
-    const price = this.host.quotedPrice;
-    const depth = this.host.depth();
+  /** The market of a public stream name such as `ethusd@depth`. */
+  private publicStream(name: string): Market | undefined {
+    const match = /^([a-z]+)@(trade|depth)$/.exec(name);
+    return match ? this.host.market(match[1]!) : undefined;
+  }
+  private depthState(market: Market): DepthState {
+    let state = this.depthStates.get(market.symbol);
+    if (!state) {
+      state = { depthId: 0, firstId: 0 };
+      this.depthStates.set(market.symbol, state);
+    }
+    return state;
+  }
+  private depthMessage(
+    market: Market,
+    snapshot: boolean,
+  ): Record<string, unknown> {
+    const state = this.depthState(market);
+    const price = market.quotedPrice;
+    const depth = market.depth();
     const bids: [string, string][] = [];
     const asks: [string, string][] = [];
-    if (!snapshot && this.level !== undefined && this.level !== price) {
-      bids.push([decimal(this.level), ZERO]);
-      asks.push([decimal(this.level), ZERO]);
+    if (!snapshot && state.level !== undefined && state.level !== price) {
+      bids.push([decimal(state.level), ZERO]);
+      asks.push([decimal(state.level), ZERO]);
     }
     bids.push([decimal(price), decimal(depth.bid)]);
     asks.push([decimal(price), decimal(depth.ask)]);
-    if (!snapshot) this.level = price;
-    else this.level ??= price;
+    if (!snapshot) state.level = price;
+    else state.level ??= price;
     return {
       e: "depthUpdate",
       E: this.nanos(),
-      s: SYMBOL,
-      U: this.firstId,
-      u: this.depthId,
+      s: market.symbol,
+      U: state.firstId,
+      u: state.depthId,
       b: bids,
       a: asks,
     };
   }
-  private notePrice(): void {
+  private notePrice(market: Market): void {
     this.host.history.add(
       "price",
-      { price: decimal(this.host.quotedPrice), channel: "fast" },
+      {
+        symbol: market.symbol,
+        price: decimal(market.quotedPrice),
+        channel: "fast",
+      },
       "out",
     );
   }
-  /** Publishes one market tick to public stream subscribers. */
-  tick(trade: { tid: number; price: bigint; amount: bigint }): void {
+  /** Publishes one market tick to that market's public stream subscribers. */
+  tick(
+    market: Market,
+    trade: { tid: number; price: bigint; amount: bigint },
+  ): void {
     const depthSubscribers = [...this.connections].filter(([, c]) =>
-      c.streams.has(`${SYMBOL}@depth`),
+      c.streams.has(`${market.symbol}@depth`),
     );
     const tradeSubscribers = [...this.connections].filter(([, c]) =>
-      c.streams.has(`${SYMBOL}@trade`),
+      c.streams.has(`${market.symbol}@trade`),
     );
     if (depthSubscribers.length) {
       // As on the sandbox, each update's first ID repeats the previous update's
-      // last ID. Every update goes to every depth subscriber.
-      this.firstId = this.depthId;
-      this.depthId++;
-      const message = this.depthMessage(false);
+      // last ID. Every update goes to every depth subscriber of the market.
+      const state = this.depthState(market);
+      state.firstId = state.depthId;
+      state.depthId++;
+      const message = this.depthMessage(market, false);
       for (const [socket] of depthSubscribers) this.send(socket, message);
     }
     const time = this.nanos();
@@ -414,13 +439,14 @@ export class FastApi {
       this.send(socket, {
         E: time,
         T: time,
-        s: SYMBOL,
+        s: market.symbol,
         t: trade.tid,
         p: decimal(trade.price),
         q: decimal(trade.amount),
         m: false,
       });
-    if (depthSubscribers.length || tradeSubscribers.length) this.notePrice();
+    if (depthSubscribers.length || tradeSubscribers.length)
+      this.notePrice(market);
   }
   /** Publishes an order lifecycle change to `orders@account` subscribers. */
   orderEvent(
@@ -482,10 +508,10 @@ export class FastApi {
       e: "balanceUpdate",
       E: time,
       u: time,
-      B: (["btc", "usd"] as const).map((asset) => ({
+      B: this.host.ledger.assets.map((asset) => ({
         a: asset.toUpperCase(),
         f: decimal(this.host.ledger.available(asset)),
-        c: decimal(this.host.ledger.balances[asset]),
+        c: decimal(this.host.ledger.balances[asset]!),
       })),
     };
   }

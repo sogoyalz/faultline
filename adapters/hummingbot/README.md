@@ -93,3 +93,6 @@ the sandbox showed it includes.) The `longest_divergence_ms` field of the positi
 verdict records this window.
 
 These are results against the simulator, not against Gemini itself.
+
+The bundled probe supports BTC/USD only. It rejects multi-market and non-BTC/USD
+scenarios before launching; use a custom adapter to exercise those markets.

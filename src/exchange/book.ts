@@ -2,10 +2,11 @@ import { z } from "zod";
 import { units, decimal } from "../../bots/shared/money.js";
 import { Ledger, type Asset } from "./ledger.js";
 import type { History } from "../history/index.js";
+import { MARKETS, step, type MarketSpec } from "./markets.js";
 const input = z.object({
   // Recommended but optional on Gemini.
   client_order_id: z.string().min(1).max(100).optional(),
-  symbol: z.literal("btcusd"),
+  symbol: z.string(),
   side: z.enum(["buy", "sell"]),
   amount: z.string(),
   price: z.string(),
@@ -16,7 +17,7 @@ export interface ExchangeOrder {
   order_id: string;
   id: string;
   client_order_id?: string;
-  symbol: "btcusd";
+  symbol: string;
   exchange: "gemini";
   side: "buy" | "sell";
   type: "exchange limit";
@@ -55,9 +56,16 @@ interface Stored {
   asset: Asset;
   intent_id?: string;
 }
-export class Book {
+/**
+ * Orders and trades of every market. Order IDs are unique across markets, and
+ * status and cancel requests find an order whatever its market.
+ */
+export class OrderStore {
   readonly orders = new Map<string, Stored>();
   readonly trades: Record<string, unknown>[] = [];
+}
+/** Matching for one market. Books of different markets share an OrderStore. */
+export class Book {
   /** Receives order lifecycle changes, in the order they happen. */
   onEvent?: OrderListener;
   constructor(
@@ -65,16 +73,35 @@ export class Book {
     private history: History,
     public price: bigint,
     private liquidity: bigint,
+    readonly market: MarketSpec = MARKETS.btcusd!,
+    readonly store = new OrderStore(),
   ) {}
+  get orders(): Map<string, Stored> {
+    return this.store.orders;
+  }
+  get trades(): Record<string, unknown>[] {
+    return this.store.trades;
+  }
   create(payload: unknown, intent_id?: string): ExchangeOrder {
     const parsed = input.safeParse(payload);
     if (!parsed.success) throw new Error("InvalidOrder");
     const p = parsed.data;
-    const amount = units(p.amount),
+    if (p.symbol !== this.market.symbol) throw new Error("InvalidSymbol");
+    let amount: bigint, price: bigint;
+    try {
+      amount = units(p.amount);
       price = units(p.price);
-    if (amount < 1000n || price <= 0n || price % 1000000n !== 0n)
+    } catch {
       throw new Error("InvalidPriceOrQuantity");
-    const asset = p.side === "buy" ? "usd" : "btc";
+    }
+    if (
+      amount < units(this.market.minOrder) ||
+      amount % step(this.market.amountDecimals) !== 0n ||
+      price <= 0n ||
+      price % step(this.market.priceDecimals) !== 0n
+    )
+      throw new Error("InvalidPriceOrQuantity");
+    const asset = p.side === "buy" ? this.market.quote : this.market.base;
     const reserve = p.side === "buy" ? (amount * price) / 100000000n : amount;
     this.ledger.reserve(asset, reserve);
     // Gemini order IDs are 17 digits, beyond exact JavaScript numbers.
@@ -83,7 +110,7 @@ export class Book {
       order_id: id,
       id,
       client_order_id: p.client_order_id,
-      symbol: "btcusd",
+      symbol: this.market.symbol,
       exchange: "gemini",
       side: p.side,
       type: p.type,
@@ -127,14 +154,20 @@ export class Book {
     const quote = (amount * this.price) / 100000000n;
     if (
       r.side === "buy"
-        ? this.ledger.counterparty.btc < amount
-        : this.ledger.counterparty.usd < quote
+        ? this.ledger.counterparty[this.market.base]! < amount
+        : this.ledger.counterparty[this.market.quote]! < quote
     )
       return;
     // Release the old reservation, fill, then reserve the remaining limit value.
     this.ledger.release(order.asset, order.reserve);
     try {
-      this.ledger.fill(r.side, amount, this.price);
+      this.ledger.fill(
+        r.side,
+        amount,
+        this.price,
+        this.market.base,
+        this.market.quote,
+      );
     } catch (error) {
       this.ledger.reserve(order.asset, order.reserve);
       throw error;
@@ -161,7 +194,7 @@ export class Book {
       amount: decimal(amount),
       price: decimal(this.price),
       fee_amount: "0",
-      fee_currency: "USD",
+      fee_currency: this.market.quote.toUpperCase(),
       intent_id: order.intent_id,
     };
     this.trades.push(trade);
@@ -189,7 +222,7 @@ export class Book {
     this.price = price;
     // Price priority, then numeric order ID (arrival order), separately per side.
     const active = [...this.orders.values()]
-      .filter((o) => o.reply.is_live)
+      .filter((o) => o.reply.is_live && o.reply.symbol === this.market.symbol)
       .sort((a, b) =>
         a.reply.side !== b.reply.side
           ? a.reply.side === "buy"
@@ -203,7 +236,10 @@ export class Book {
               : a.limit < b.limit
                 ? -1
                 : 1
-            : Number(a.reply.order_id) - Number(b.reply.order_id),
+            : // Order IDs exceed exact JavaScript numbers; compare as integers.
+              BigInt(a.reply.order_id) < BigInt(b.reply.order_id)
+              ? -1
+              : 1,
       );
     for (const order of active) this.match(order);
   }

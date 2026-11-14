@@ -1,6 +1,6 @@
 # Correctness and security review
 
-Review date: 2026-11-13. Scope: local source, tests, npm dependency tree,
+Review date: 2026-11-13, version 0.1.0 (before multi-market support). Scope: local source, tests, npm dependency tree,
 published main-branch history, and GitHub CI status.
 
 ## Assessment

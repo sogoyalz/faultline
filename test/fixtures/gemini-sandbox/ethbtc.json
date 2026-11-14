@@ -1,0 +1,13 @@
+{
+  "symbol": "ETHBTC",
+  "quote_currency": "BTC",
+  "tick_size": 1e-6,
+  "quote_increment": 1e-6,
+  "min_order_size": "0.001",
+  "status": "open",
+  "wrap_enabled": false,
+  "product_type": "spot",
+  "contract_type": "vanilla",
+  "contract_price_currency": "BTC",
+  "base_currency": "ETH"
+}

@@ -1,0 +1,19 @@
+name: market-outage
+seed: 42
+markets:
+  - symbol: btcusd
+  - symbol: ethusd
+  - symbol: solusd
+  - symbol: ethbtc
+workload:
+  intents: 16
+  amount: "0.001"
+faults:
+  - type: frozen_prices
+    symbol: ethusd
+    after_intent: 1
+    for_ticks: 100
+stale_ms: 100
+tick_ms: 100
+settle_ms: 250
+check: [at_most_once, position, stale_prices]

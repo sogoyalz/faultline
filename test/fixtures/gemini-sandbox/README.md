@@ -40,3 +40,7 @@ What it established, and how Faultline now matches it:
 Not established: the value of `status` in an `order.cancel` reply, which rejects
 Gemini uses for repeated client IDs (if any), and fill events on the current
 WebSocket API (the test order rested and was cancelled).
+
+The `ethusd.json`, `solusd.json`, and `ethbtc.json` fixtures record public
+symbol details obtained on 2026-11-13. These establish market metadata only,
+not private order or fill behavior for those pairs.

@@ -19,17 +19,30 @@ const update = z.object({
   events: z.array(z.object({ type: z.string(), price: z.string().optional() })),
 });
 export class MarketUnavailableError extends Error {}
+/** Quote assets, longest first, used to split a symbol such as `ethbtc`. */
+const QUOTES = ["usdt", "gusd", "usd", "btc", "eth"];
+export function splitSymbol(symbol: string): { base: string; quote: string } {
+  const quote = QUOTES.find(
+    (q) => symbol.endsWith(q) && symbol.length > q.length,
+  );
+  if (!quote) throw new Error(`Unsupported symbol ${symbol}`);
+  return { base: symbol.slice(0, -quote.length), quote };
+}
+interface Feed {
+  socket: WebSocket;
+  price?: string;
+  at: number;
+  connected: boolean;
+}
 export abstract class SampleBot implements BotAdapter {
   protected client!: GeminiClient;
-  protected price?: string;
-  protected lastPrice = -Infinity;
-  protected connected = false;
   protected running = false;
   protected readonly options: Required<BotOptions>;
-  private socket?: WebSocket;
+  /** One version 1 price stream per market. */
+  private feeds = new Map<string, Feed>();
   private queue: Promise<void> = Promise.resolve();
-  private positions = { btc: 0n, usd: 0n };
-  private observed = new Map<string, { btc: bigint; usd: bigint }>();
+  private positions = new Map<string, bigint>();
+  private observed = new Map<string, Map<string, bigint>>();
   constructor(options: BotOptions = {}) {
     this.options = {
       timeoutMs: 1000,
@@ -53,7 +66,7 @@ export abstract class SampleBot implements BotAdapter {
     }
   }
   async start(env: BotEnvironment): Promise<void> {
-    if (this.running || this.socket)
+    if (this.running || this.feeds.size)
       throw new Error(
         "Bot already started; create a fresh instance for each run",
       );
@@ -77,14 +90,21 @@ export abstract class SampleBot implements BotAdapter {
     const balances = z
       .array(z.object({ currency: z.string(), amount: z.string() }))
       .parse(raw);
-    for (const asset of ["btc", "usd"] as const) {
-      this.positions[asset] = units(
-        balances.find((b) => b.currency.toLowerCase() === asset)?.amount ?? "0",
-      );
+    for (const balance of balances)
+      this.positions.set(balance.currency.toLowerCase(), units(balance.amount));
+    const symbols = env.symbols?.length ? env.symbols : ["btcusd"];
+    for (const symbol of symbols) {
+      if (!/^[a-z]{6,10}$/.test(symbol)) throw new Error("Invalid symbol");
+      const url = env.wsUrl.replace(/\/[a-z]+$/, `/${symbol}`);
+      await this.connect(symbol, url);
     }
-    const socket = (this.socket = new WebSocket(env.wsUrl, {
-      followRedirects: false,
-    }));
+    this.running = true;
+  }
+  /** Opens a market's price stream and waits for its first price. */
+  private async connect(symbol: string, url: string): Promise<void> {
+    const socket = new WebSocket(url, { followRedirects: false });
+    const feed: Feed = { socket, at: -Infinity, connected: false };
+    this.feeds.set(symbol, feed);
     socket.on("message", (data) => {
       try {
         const message = update.parse(JSON.parse(data.toString()));
@@ -94,8 +114,8 @@ export abstract class SampleBot implements BotAdapter {
             event.price &&
             units(event.price) > 0n
           ) {
-            this.price = event.price;
-            this.lastPrice = this.options.now();
+            feed.price = event.price;
+            feed.at = this.options.now();
           }
         }
       } catch {
@@ -103,10 +123,10 @@ export abstract class SampleBot implements BotAdapter {
       }
     });
     socket.on("close", () => {
-      this.connected = false;
+      feed.connected = false;
     });
     socket.on("error", () => {
-      this.connected = false;
+      feed.connected = false;
     });
     await new Promise<void>((resolve, reject) => {
       const timer = setTimeout(() => {
@@ -115,7 +135,7 @@ export abstract class SampleBot implements BotAdapter {
       }, this.options.timeoutMs);
       socket.once("open", () => {
         clearTimeout(timer);
-        this.connected = true;
+        feed.connected = true;
         resolve();
       });
       socket.once("error", (error) => {
@@ -127,7 +147,7 @@ export abstract class SampleBot implements BotAdapter {
         reject(new Error("Price stream closed before open"));
       });
     });
-    if (!this.price) {
+    if (!feed.price) {
       await new Promise<void>((resolve, reject) => {
         const finish = (error?: Error) => {
           clearTimeout(timer);
@@ -137,7 +157,7 @@ export abstract class SampleBot implements BotAdapter {
           else resolve();
         };
         const ready = () => {
-          if (this.price) finish();
+          if (feed.price) finish();
         };
         const closed = () =>
           finish(
@@ -156,7 +176,13 @@ export abstract class SampleBot implements BotAdapter {
         ready();
       });
     }
-    this.running = true;
+  }
+  /** Whether the market's stream is connected and its price is fresh. */
+  protected fresh(symbol: string): boolean {
+    const feed = this.feeds.get(symbol);
+    return (
+      !!feed?.connected && this.options.now() - feed.at <= this.options.staleMs
+    );
   }
   placeIntent(intent: Intent): Promise<void> {
     const work = this.queue.then(async () => {
@@ -164,6 +190,7 @@ export abstract class SampleBot implements BotAdapter {
       if (
         !/^[A-Za-z0-9_-]{1,64}$/.test(intent.id) ||
         !["buy", "sell"].includes(intent.side) ||
+        (intent.symbol !== undefined && !this.feeds.has(intent.symbol)) ||
         units(intent.amount) <= 0n
       )
         throw new Error("Invalid intent");
@@ -174,34 +201,43 @@ export abstract class SampleBot implements BotAdapter {
   }
   protected abstract execute(intent: Intent): Promise<void>;
   protected fields(intent: Intent, id: string): Record<string, unknown> {
-    if (!this.price)
-      throw new MarketUnavailableError("No market price received");
+    const symbol = intent.symbol ?? "btcusd";
+    const price = this.feeds.get(symbol)?.price;
+    if (!price) throw new MarketUnavailableError("No market price received");
     return {
       client_order_id: id,
-      symbol: "btcusd",
+      symbol,
       side: intent.side,
       amount: intent.amount,
-      price: this.price,
+      price,
       type: "exchange limit",
       options: ["immediate-or-cancel"],
     };
   }
   protected record(order: Order): void {
+    const { base, quote } = splitSymbol(order.symbol);
     const amount = units(order.executed_amount);
     const value = (amount * units(order.avg_execution_price)) / 100000000n;
     const sign = order.side === "buy" ? 1n : -1n;
-    const next = { btc: sign * amount, usd: -sign * value };
-    const previous = this.observed.get(order.order_id) ?? { btc: 0n, usd: 0n };
-    this.positions.btc += next.btc - previous.btc;
-    this.positions.usd += next.usd - previous.usd;
+    const next = new Map([
+      [base, sign * amount],
+      [quote, -sign * value],
+    ]);
+    const previous = this.observed.get(order.order_id) ?? new Map();
+    for (const [asset, change] of next)
+      this.positions.set(
+        asset,
+        (this.positions.get(asset) ?? 0n) +
+          change -
+          (previous.get(asset) ?? 0n),
+      );
     this.observed.set(order.order_id, next);
   }
   async position(): Promise<Record<string, string>> {
     await this.queue;
-    return {
-      btc: decimal(this.positions.btc),
-      usd: decimal(this.positions.usd),
-    };
+    return Object.fromEntries(
+      [...this.positions].map(([asset, value]) => [asset, decimal(value)]),
+    );
   }
   protected async pause(): Promise<void> {
     await new Promise((resolve) => setTimeout(resolve, this.options.retryMs));
@@ -209,7 +245,9 @@ export abstract class SampleBot implements BotAdapter {
   async stop(): Promise<void> {
     this.running = false;
     await this.queue;
-    this.connected = false;
-    this.socket?.terminate();
+    for (const feed of this.feeds.values()) {
+      feed.connected = false;
+      feed.socket.terminate();
+    }
   }
 }

@@ -1,6 +1,6 @@
 {
   "name": "faultline",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -13,7 +13,8 @@
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
-    "start": "node dist/src/cli.js"
+    "start": "node dist/src/cli.js",
+    "prepack": "npm run build"
   },
   "dependencies": {
     "commander": "^15.1.0",
@@ -44,5 +45,17 @@
       "undici": "^7.30.1"
     },
     "minimatch": "^11.0.8"
-  }
+  },
+  "files": [
+    "dist/src",
+    "dist/bots",
+    "dist/adapters",
+    "adapters/freqtrade/strategies/*.py",
+    "adapters/hummingbot/driver.py",
+    "scenarios",
+    "docs",
+    "assets",
+    "CHANGELOG.md",
+    "LICENSE"
+  ]
 }
