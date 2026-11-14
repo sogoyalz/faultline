@@ -27,14 +27,17 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
+      - uses: astral-sh/setup-uv@v6
       - run: npm ci
       - run: npm run build
       - name: Install pinned external bot
         env:
           BOT_PACKAGE: ${{ matrix.package }}
         run: |
-          python -m venv "$RUNNER_TEMP/bot-env"
-          "$RUNNER_TEMP/bot-env/bin/python" -m pip install "$BOT_PACKAGE"
+          # Hummingbot's transitive deps (web3 vs decibel-python-sdk) conflict
+          # under pip's resolver; uv matches the documented local install path.
+          uv venv --python "${{ matrix.python }}" "$RUNNER_TEMP/bot-env"
+          uv pip install --python "$RUNNER_TEMP/bot-env/bin/python" "$BOT_PACKAGE"
       - name: Test real connector and strategy
         env:
           BOT: ${{ matrix.bot }}

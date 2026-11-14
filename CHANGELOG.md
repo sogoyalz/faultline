@@ -9,6 +9,8 @@
 - Paginate Freqtrade history and account for reported execution costs.
 - Separate price-stream startup deadlines from injected order deadlines.
 - Gate release packaging on pinned real-bot integrations in CI.
+- Install pinned external bots with uv in CI so Hummingbot's transitive
+  dependency set resolves the same way as the documented local setup.
 
 ## 0.2.0 — 2026-11-13
 
